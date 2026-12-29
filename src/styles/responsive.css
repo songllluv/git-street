@@ -1,0 +1,626 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Responsive rules, touch devices, reduced motion
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── compact desktop ─────────────────────────────────────────────────────── */
+
+@media (max-width: 1280px) {
+  .top-btn-label {
+    display: none;
+  }
+
+  .top-btn {
+    padding: 0 9px;
+  }
+
+  .dock-hints {
+    gap: 14px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .landing-rail {
+    display: none;
+  }
+
+  .landing-card {
+    width: min(290px, 30vw);
+  }
+
+  .topbar-mode {
+    display: none;
+  }
+
+  .dock-hint:nth-child(4) {
+    display: none;
+  }
+}
+
+@media (max-height: 780px) and (min-width: 861px) {
+  .hero {
+    margin-top: clamp(14px, 4vh, 44px);
+  }
+
+  .hero-lead {
+    margin-top: 14px;
+    line-height: 1.65;
+  }
+
+  .hero-stats {
+    margin-top: 16px;
+  }
+
+  .hero-actions {
+    margin-top: 18px;
+  }
+
+  .hero-controls {
+    margin-top: 14px;
+  }
+
+  .landing-card {
+    bottom: 22px;
+    padding: 14px 16px 13px;
+  }
+
+  .landing-card-note {
+    display: none;
+  }
+
+  /* Keep the whole dossier (including the generated-lot line and footer) visible at 720p. */
+  .info-panel {
+    top: 68px;
+    max-height: calc(100dvh - 82px);
+    padding: 14px 18px 12px;
+  }
+
+  .info-heading {
+    margin-top: 8px;
+  }
+
+  .info-handle {
+    margin-top: 4px;
+    font-size: 28px;
+  }
+
+  .info-name {
+    margin-top: 3px;
+    font-size: 13px;
+  }
+
+  .info-chips {
+    margin-top: 8px;
+  }
+
+  .info-rank {
+    margin-top: 10px;
+    padding: 9px 11px 8px;
+  }
+
+  .info-rank-bar {
+    margin-top: 6px;
+  }
+
+  .info-stats {
+    margin-top: 10px;
+  }
+
+  .info-stat {
+    gap: 3px;
+    padding: 7px 9px 8px;
+  }
+
+  .info-blurb {
+    margin-top: 9px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .info-lot {
+    margin-top: 7px;
+    padding: 6px 9px;
+  }
+
+  .info-links {
+    margin-top: 9px;
+  }
+
+  .info-link {
+    height: 36px;
+  }
+
+  .info-note {
+    margin-top: 7px;
+    line-height: 1.5;
+  }
+
+  .info-footer {
+    margin-top: 9px;
+    padding-top: 9px;
+  }
+
+  .info-back {
+    height: 30px;
+  }
+}
+
+/* ── tablet / small laptop ───────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  .landing-card {
+    display: none;
+  }
+
+  .hero {
+    max-width: min(680px, 86vw);
+  }
+
+  .dock-hints {
+    display: none;
+  }
+
+  .dock {
+    padding: 7px;
+    gap: 6px;
+  }
+
+  .dock-sep {
+    display: none;
+  }
+
+  .dock-btn {
+    height: 42px;
+    padding: 0 16px 0 13px;
+  }
+
+  .info-panel {
+    top: auto;
+    right: 10px;
+    left: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: min(66dvh, 620px);
+    border-radius: 20px;
+    animation-name: panelUp;
+  }
+
+  .inspect-hint {
+    bottom: auto;
+    top: 74px;
+  }
+
+  @keyframes panelUp {
+    from {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* ── phones ──────────────────────────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+  .landing {
+    padding: 16px 18px 22px;
+    overflow-y: auto;
+  }
+
+  .landing-shade {
+    background:
+      linear-gradient(180deg, rgba(4, 5, 13, 0.86) 0%, rgba(4, 5, 13, 0.52) 34%, rgba(4, 5, 13, 0.86) 78%, rgba(4, 5, 13, 0.96) 100%);
+  }
+
+  .landing-top .brand-sub {
+    display: none;
+  }
+
+  .source-pill {
+    padding: 6px 9px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .hero {
+    max-width: 100%;
+    margin-top: clamp(22px, 7vh, 64px);
+  }
+
+  .hero-kicker {
+    margin-bottom: 12px;
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+    gap: 9px;
+  }
+
+  .hero-kicker-line {
+    width: 22px;
+  }
+
+  .hero-title {
+    font-size: clamp(50px, 16.4vw, 86px);
+  }
+
+  .hero-cn {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .hero-cn-bar {
+    height: 28px;
+  }
+
+  .hero-cn-text {
+    font-size: 26px;
+    letter-spacing: 0.16em;
+  }
+
+  .hero-lead {
+    margin-top: 14px;
+    font-size: 13.5px;
+    line-height: 1.72;
+  }
+
+  .hero-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    margin-top: 18px;
+  }
+
+  .hero-stat {
+    min-width: 0;
+    padding: 10px 12px !important;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .hero-stat:nth-child(2n) {
+    border-right: none;
+  }
+
+  .hero-stat:nth-last-child(-n + 2) {
+    border-bottom: none;
+  }
+
+  .hero-stat-num {
+    font-size: 21px;
+  }
+
+  .hero-actions {
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 20px;
+  }
+
+  .hero-cta {
+    height: 56px;
+    padding: 0 18px 0 22px;
+    gap: 10px;
+  }
+
+  .hero-cta-label {
+    font-size: 18px;
+  }
+
+  .hero-controls {
+    gap: 8px 16px;
+    margin-top: 16px;
+    font-size: 11.5px;
+  }
+
+  /* top bar */
+  .topbar {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+
+  .brand-button {
+    padding: 6px 6px;
+  }
+
+  .brand-button .brand-copy {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 2px;
+    padding: 4px;
+    border-radius: 12px;
+  }
+
+  .top-btn {
+    height: 34px;
+    padding: 0 8px;
+    gap: 5px;
+  }
+
+  .top-btn kbd {
+    display: none;
+  }
+
+  .hover-card {
+    bottom: 148px;
+    gap: 10px;
+    padding: 9px 10px;
+  }
+
+  .hover-card-cta {
+    display: none;
+  }
+
+  .dock {
+    bottom: 12px;
+  }
+
+  .dock-btn {
+    height: 40px;
+    padding: 0 13px 0 11px;
+    font-size: 12.5px;
+  }
+
+  .inspect-hint {
+    top: 64px;
+    font-size: 11px;
+    padding: 8px 12px;
+    gap: 7px;
+    max-width: calc(100vw - 20px);
+  }
+
+  /* info panel */
+  .info-panel {
+    padding: 14px 14px 12px;
+    max-height: 68dvh;
+  }
+
+  .info-handle {
+    font-size: 26px;
+  }
+
+  .info-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .info-stat {
+    padding: 9px 7px 9px;
+  }
+
+  .info-stat-label {
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
+
+  .info-stat-value {
+    font-size: 13.5px;
+    gap: 2px;
+  }
+
+  .info-stat.is-highlight .info-stat-value {
+    font-size: 15px;
+  }
+
+  .info-stat-value small {
+    font-size: 9px;
+  }
+
+  .info-links {
+    grid-template-columns: 1fr;
+  }
+
+  .info-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* drawer */
+  .index-head {
+    padding: 18px 16px 13px;
+  }
+
+  .index-title {
+    font-size: 22px;
+  }
+
+  .index-list {
+    padding: 6px 8px 14px;
+  }
+
+  .index-row {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 9px 8px;
+  }
+
+  .index-num {
+    width: 38px;
+  }
+
+  .index-num.is-wide {
+    padding: 0 1px;
+    font-size: 8.5px;
+    letter-spacing: -0.02em;
+  }
+
+  .index-go {
+    display: none;
+  }
+
+  .index-search-input {
+    font-size: 12px;
+  }
+
+  .index-foot {
+    padding: 11px 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* tour */
+  .tour-letterbox.is-top {
+    height: 52px;
+    padding: 0 14px;
+  }
+
+  .tour-letterbox-tag {
+    font-size: 9px;
+    letter-spacing: 0.16em;
+  }
+
+  .tour-letterbox-hide span,
+  .tour-letterbox-hide kbd {
+    display: none;
+  }
+
+  .tour-bar {
+    bottom: 10px;
+    padding: 11px 12px 12px;
+    border-radius: 16px;
+  }
+
+  .tour-bar-main {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .tour-counter {
+    padding-right: 12px;
+  }
+
+  .tour-counter-num {
+    font-size: 18px;
+  }
+
+  .tour-caption {
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .tour-exit {
+    grid-column: 1 / -1;
+    justify-content: center;
+    height: 36px;
+  }
+
+  /* intro */
+  .intro-caption {
+    left: 16px;
+    right: 16px;
+    bottom: 86px;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+  }
+
+  .skip-btn {
+    right: 14px;
+    bottom: 24px;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero-title {
+    font-size: 46px;
+  }
+
+  .hero-controls li:nth-child(3) {
+    display: none;
+  }
+
+  .info-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── touch devices: show on-screen D-pad ─────────────────────────────────── */
+
+@media (hover: none), (pointer: coarse) {
+  .touch-pad {
+    display: grid;
+  }
+
+  .dock {
+    left: auto;
+    right: 12px;
+    transform: none;
+    animation-name: fadeIn;
+  }
+
+  .app[data-phase='free'] .touch-pad {
+    bottom: 76px;
+  }
+}
+
+/* landscape phones: keep HUD out of the way */
+@media (max-height: 520px) and (orientation: landscape) {
+  .touch-pad {
+    display: none !important;
+  }
+
+  .landing {
+    padding: 12px 22px;
+    overflow-y: auto;
+  }
+
+  .hero {
+    margin-top: 12px;
+    max-width: 70vw;
+  }
+
+  .hero-title {
+    font-size: 44px;
+  }
+
+  .hero-lead {
+    display: none;
+  }
+
+  .hero-controls {
+    display: none;
+  }
+
+  .landing-card {
+    display: none;
+  }
+
+  .info-panel {
+    top: 8px;
+    right: 8px;
+    bottom: 8px;
+    left: auto;
+    width: min(400px, 56vw);
+    max-height: none;
+  }
+
+  .tour-letterbox.is-bottom {
+    height: 40px;
+  }
+}
+
+/* ── reduced motion ──────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .hero,
+  .hero-title-cursor,
+  .landing-card,
+  .dock,
+  .tour-bar,
+  .tour-letterbox,
+  .crt-overlay,
+  .source-dot,
+  .loading-grid,
+  .loading-scan,
+  .loading-ring {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .hero-cta,
+  .dock-btn,
+  .info-link,
+  .top-btn {
+    transition-duration: 0.01ms !important;
+  }
+}

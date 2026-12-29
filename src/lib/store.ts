@@ -143,7 +143,7 @@ export const useStreet = create<StreetState>()((set, get) => ({
   },
 
   setPointerLocked: (locked) => {
-    if (get().pointerLocked !== locked) set({ pointerLocked: locked, ...(locked ? {} : {}) })
+    if (get().pointerLocked !== locked) set({ pointerLocked: locked })
   },
 
   setIndexOpen: (open) => {

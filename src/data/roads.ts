@@ -137,8 +137,6 @@ function pushOutOfBox(
   else if (m === right) out.x = maxX + radius
   else if (m === back) out.z = minZ - radius
   else out.z = maxZ + radius
-  void dx
-  void dz
   return true
 }
 

@@ -8,21 +8,24 @@ import {
   EYE_HEIGHT,
   LANDMARK_FRONT_Z,
   LANDMARK_Z,
-  WALK_HALF_X,
-  WALK_MAX_Z,
-  WALK_MIN_Z,
   WALK_START_Z,
   resolveDeveloper,
 } from '../data/snapshot'
+import { resolveWalkCollision } from '../data/roads'
 import { clamp, damp, easeInOutCubic, lerp } from '../lib/random'
 import { formatInt } from '../lib/format'
 import { generatedInspectMetrics } from '../lib/cameraMath'
 import type { Developer, Phase } from '../types'
 
 const INTRO_DURATION = 5.0
-const WALK_SPEED = 9.2
+const WALK_SPEED = 7.4
+const SPRINT_MULTIPLIER = 1.85
 const LOOK_SENSITIVITY_X = 0.0031
 const LOOK_SENSITIVITY_Y = 0.0026
+const POINTER_SENSITIVITY_X = 0.00225
+const POINTER_SENSITIVITY_Y = 0.002
+const PITCH_LIMIT = 1.25
+const WALKER_RADIUS = 0.46
 const START_PITCH = 0.075
 
 interface TourStop {
@@ -39,7 +42,7 @@ function buildTourStops(devs: Developer[], totalBuildings: number): TourStop[] {
   const landmark = devs.find((d) => d.landmark) ?? devs.find((d) => d.login === 'srizzon')
 
   stops.push({
-    caption: `夜街入口 — 穿过霓虹门廊，${formatInt(totalBuildings)} 栋霓虹楼宇在单行道两侧与北侧天际线铺开。`,
+    caption: `夜街入口 — 穿过霓虹门廊，${formatInt(totalBuildings)} 栋霓虹楼宇沿横平竖直的曼哈顿路网与北侧天际线铺开。`,
     pos: [0, 13.2, ARCH_Z + 27],
     look: [0, 13, -36],
     duration: 9,
@@ -64,16 +67,23 @@ function buildTourStops(devs: Developer[], totalBuildings: number): TourStop[] {
   }
 
   stops.push({
-    caption: '街心 — 灯牌、雨棚、天桥与车流，把整条街拉成一条纵深的光带。',
+    caption: '街心 — 主语言灯牌、天桥与路边停靠的霓虹车影，把整条街拉成一条纵深的光带。',
     pos: [1.5, 5.8, 27],
     look: [-6.8, 10.6, -12],
     duration: 9,
   })
 
+  stops.push({
+    caption: '十字路口 — 东西向横街穿过主街，沿大道向两侧走就能进入整座方格夜城与楼间小巷。',
+    pos: [33.5, 7.6, 38.5],
+    look: [-6, 5.2, 19],
+    duration: 10,
+  })
+
   if (landmark) {
     stops.push({
       caption: `@${landmark.login} — 街尾的 Git City 总店，由作者 Samuel Rizzon 收束整条夜街。`,
-      pos: [0, 10.4, LANDMARK_FRONT_Z + 34],
+      pos: [0, 10.4, LANDMARK_FRONT_Z + 30],
       look: [0, 24.5, LANDMARK_Z],
       duration: 12,
     })
@@ -191,11 +201,14 @@ export function CameraRig() {
   const lastSkipToken = useRef(0)
   const keys = useRef(new Set<string>())
   const drag = useRef({ active: false, id: -1, x: 0, y: 0 })
+  const collisionOut = useRef({ x: 0, z: 0 })
 
-  // ── input wiring ──────────────────────────────────────────────────────────
+  // ── input wiring: pointer-lock FPS look + touch/drag fallback ─────────────
   useEffect(() => {
     const el = gl.domElement
     el.style.touchAction = 'none'
+    let fallbackDrag = false
+    const lockAvailable = typeof el.requestPointerLock === 'function'
 
     const setCursor = (value: string) => {
       el.style.cursor = value
@@ -210,7 +223,9 @@ export function CameraRig() {
       if (s.indexOpen) {
         setCursor('default')
       } else if (s.phase === 'free') {
-        setCursor(s.hoveredId !== null ? 'pointer' : 'grab')
+        if (s.pointerLocked) setCursor('none')
+        else if (s.hoveredId !== null) setCursor('pointer')
+        else setCursor(fallbackDrag ? 'grab' : 'pointer')
       } else if (s.phase === 'inspect') {
         setCursor('grab')
       } else {
@@ -218,22 +233,66 @@ export function CameraRig() {
       }
     }
 
+    const requestLock = () => {
+      if (!lockAvailable || document.pointerLockElement === el) return
+      const s = useStreet.getState()
+      if (s.phase !== 'free' || s.indexOpen) return
+      try {
+        const result = el.requestPointerLock() as unknown as Promise<void> | undefined
+        if (result && typeof result.catch === 'function') {
+          result.catch(() => {
+            fallbackDrag = true
+            refreshCursor()
+          })
+        }
+      } catch {
+        fallbackDrag = true
+        refreshCursor()
+      }
+    }
+
     const unsubscribe = useStreet.subscribe((state, prev) => {
       if (
         state.hoveredId !== prev.hoveredId ||
         state.phase !== prev.phase ||
-        state.indexOpen !== prev.indexOpen
+        state.indexOpen !== prev.indexOpen ||
+        state.pointerLocked !== prev.pointerLocked
       ) {
         refreshCursor()
       }
+      // Release the mouse whenever free-roam ends or a UI panel opens.
+      if (state.pointerLocked && (state.phase !== 'free' || state.indexOpen) && document.pointerLockElement === el) {
+        document.exitPointerLock()
+      }
     })
     refreshCursor()
+
+    const onLockChange = () => {
+      const locked = document.pointerLockElement === el
+      useStreet.getState().setPointerLocked(locked)
+      if (!locked) keys.current.clear()
+      refreshCursor()
+    }
+    const onLockError = () => {
+      fallbackDrag = true
+      refreshCursor()
+    }
 
     const onPointerDown = (e: PointerEvent) => {
       const phase = useStreet.getState().phase
       if (phase === 'landing' || phase === 'intro') return
       if (e.pointerType === 'mouse' && e.button !== 0) return
       if (drag.current.active) return
+      if (phase === 'free' && e.pointerType === 'mouse') {
+        if (document.pointerLockElement === el) return
+        if (!fallbackDrag && lockAvailable) {
+          const s = useStreet.getState()
+          if (!s.indexOpen) {
+            requestLock()
+            return
+          }
+        }
+      }
       drag.current.active = true
       drag.current.id = e.pointerId
       drag.current.x = e.clientX
@@ -254,8 +313,9 @@ export function CameraRig() {
       drag.current.y = e.clientY
       const phase = useStreet.getState().phase
       if (phase === 'free') {
-        targetYaw.current = clamp(targetYaw.current - dx * LOOK_SENSITIVITY_X, -1.25, 1.25)
-        targetPitch.current = clamp(targetPitch.current - dy * LOOK_SENSITIVITY_Y, -0.62, 0.85)
+        // Drag fallback (touch / browsers without pointer lock): full 360° yaw.
+        targetYaw.current -= dx * LOOK_SENSITIVITY_X
+        targetPitch.current = clamp(targetPitch.current - dy * LOOK_SENSITIVITY_Y, -PITCH_LIMIT, PITCH_LIMIT)
       } else if (phase === 'inspect') {
         orbitTargetYaw.current = clamp(orbitTargetYaw.current - dx * 0.0024, -0.42, 0.42)
         orbitTargetPitch.current = clamp(orbitTargetPitch.current + dy * 0.002, -0.26, 0.38)
@@ -274,13 +334,14 @@ export function CameraRig() {
       refreshCursor()
     }
 
-    const onWheel = (e: WheelEvent) => {
-      const s = useStreet.getState()
-      if (s.phase !== 'free' || s.indexOpen) return
-      e.preventDefault()
-      const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? 600 : 1
-      // Wheel up / scroll up walks north into the street; wheel down backs out.
-      freePos.current.z = clamp(freePos.current.z + e.deltaY * unit * 0.014, WALK_MIN_Z, WALK_MAX_Z)
+    const onMouseMove = (e: MouseEvent) => {
+      if (document.pointerLockElement !== el) return
+      if (useStreet.getState().phase !== 'free') return
+      const dx = e.movementX || 0
+      const dy = e.movementY || 0
+      if (dx === 0 && dy === 0) return
+      targetYaw.current -= dx * POINTER_SENSITIVITY_X
+      targetPitch.current = clamp(targetPitch.current - dy * POINTER_SENSITIVITY_Y, -PITCH_LIMIT, PITCH_LIMIT)
     }
 
     const MOVE_CODES = new Set([
@@ -296,6 +357,10 @@ export function CameraRig() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        keys.current.add(e.code)
+        return
+      }
       if (!MOVE_CODES.has(e.code)) return
       keys.current.add(e.code)
       if (useStreet.getState().phase === 'free') e.preventDefault()
@@ -313,7 +378,9 @@ export function CameraRig() {
     el.addEventListener('pointerup', endDrag)
     el.addEventListener('pointercancel', endDrag)
     el.addEventListener('lostpointercapture', endDrag)
-    el.addEventListener('wheel', onWheel, { passive: false })
+    document.addEventListener('mousemove', onMouseMove)
+    document.addEventListener('pointerlockchange', onLockChange)
+    document.addEventListener('pointerlockerror', onLockError)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
@@ -325,15 +392,43 @@ export function CameraRig() {
       el.removeEventListener('pointerup', endDrag)
       el.removeEventListener('pointercancel', endDrag)
       el.removeEventListener('lostpointercapture', endDrag)
-      el.removeEventListener('wheel', onWheel)
+      document.removeEventListener('mousemove', onMouseMove)
+      document.removeEventListener('pointerlockchange', onLockChange)
+      document.removeEventListener('pointerlockerror', onLockError)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
+      if (document.pointerLockElement === el) document.exitPointerLock()
     }
   }, [gl])
 
+  // Dev-only teleport helper for automated QA of the walkable city.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as { __gitStreetTeleport?: unknown }).__gitStreetTeleport = (
+      x: number,
+      z: number,
+      y = 0,
+      p = 0,
+    ) => {
+      freePos.current.set(x, EYE_HEIGHT, z)
+      yaw.current = y
+      pitch.current = p
+      targetYaw.current = y
+      targetPitch.current = p
+      vel.current.set(0, 0)
+      returning.current = true
+    }
+    return () => {
+      delete (window as unknown as { __gitStreetTeleport?: unknown }).__gitStreetTeleport
+    }
+  }, [])
+
   // ── per-frame camera direction ────────────────────────────────────────────
   useFrame((state, rawDelta) => {
+    if (import.meta.env.DEV) {
+      ;(window as unknown as { __gitStreetScene?: unknown }).__gitStreetScene = state.scene
+    }
     const dt = Math.min(rawDelta, 0.05)
     // Wall-clock step for timelines (intro / tour), so slow devices do not stretch them.
     const timelineDt = Math.min(rawDelta, 0.25)
@@ -392,6 +487,7 @@ export function CameraRig() {
       if (phase === 'free' && prev !== 'intro' && prev !== 'landing') {
         returning.current = true
       }
+      if (phase !== 'free') keys.current.clear()
 
       if (phase === 'inspect') {
         orbitYaw.current = 0
@@ -450,16 +546,33 @@ export function CameraRig() {
       fwd = clamp(fwd, -1, 1)
       strafe = clamp(strafe, -1, 1)
 
-      vel.current.x = damp(vel.current.x, strafe * WALK_SPEED, 10, dt)
-      vel.current.y = damp(vel.current.y, -fwd * WALK_SPEED, 10, dt)
-      freePos.current.x = clamp(freePos.current.x + vel.current.x * dt, -WALK_HALF_X, WALK_HALF_X)
-      freePos.current.z = clamp(freePos.current.z + vel.current.y * dt, WALK_MIN_Z, WALK_MAX_Z)
+      const sprint = k.has('ShiftLeft') || k.has('ShiftRight')
+      const moveSpeed = WALK_SPEED * (sprint ? SPRINT_MULTIPLIER : 1)
 
-      yaw.current = damp(yaw.current, targetYaw.current, 18, dt)
-      pitch.current = damp(pitch.current, targetPitch.current, 18, dt)
+      // First-person movement relative to the current look yaw.
+      yaw.current = damp(yaw.current, targetYaw.current, 22, dt)
+      pitch.current = damp(pitch.current, targetPitch.current, 22, dt)
+      const sy = Math.sin(yaw.current)
+      const cy = Math.cos(yaw.current)
+      let wishX = -sy * fwd + cy * strafe
+      let wishZ = -cy * fwd - sy * strafe
+      const wishLen = Math.hypot(wishX, wishZ)
+      if (wishLen > 1) {
+        wishX /= wishLen
+        wishZ /= wishLen
+      }
+      vel.current.x = damp(vel.current.x, wishX * moveSpeed, 11, dt)
+      vel.current.y = damp(vel.current.y, wishZ * moveSpeed, 11, dt)
 
-      const speedNorm = Math.min(1, Math.hypot(vel.current.x, vel.current.y) / WALK_SPEED)
-      const bobTarget = speedNorm > 0.08 ? Math.sin(t * 9.4) * 0.042 * speedNorm : 0
+      // Roam the entire grid; towers are solid, roads / alleys / gaps stay open.
+      const nx = freePos.current.x + vel.current.x * dt
+      const nz = freePos.current.z + vel.current.y * dt
+      resolveWalkCollision(store.city, store.devs, nx, nz, WALKER_RADIUS, collisionOut.current)
+      freePos.current.x = collisionOut.current.x
+      freePos.current.z = collisionOut.current.z
+
+      const speedNorm = Math.min(1.2, Math.hypot(vel.current.x, vel.current.y) / WALK_SPEED)
+      const bobTarget = speedNorm > 0.08 ? Math.sin(t * (sprint ? 11.2 : 9.4)) * 0.042 * speedNorm : 0
       bob.current = damp(bob.current, bobTarget, 9, dt)
 
       desiredPos.current.set(freePos.current.x, freePos.current.y + bob.current, freePos.current.z)
@@ -542,6 +655,11 @@ export function CameraRig() {
         look: [look.current.x, look.current.y, look.current.z],
         targetPos: [targetPos.current.x, targetPos.current.y, targetPos.current.z],
         fov: cam.fov,
+        yaw: yaw.current,
+        pitch: pitch.current,
+        returning: returning.current,
+        pointerLocked: store.pointerLocked,
+        freePos: [freePos.current.x, freePos.current.y, freePos.current.z],
       }
     }
   })

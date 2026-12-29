@@ -9,6 +9,8 @@ export interface StreetState {
   indexOpen: boolean
   uiHidden: boolean
   soundOn: boolean
+  /** true while the canvas owns the pointer for 3D mouse-look */
+  pointerLocked: boolean
 
   /** 17 handcrafted street-front buildings */
   devs: Developer[]
@@ -42,6 +44,7 @@ export interface StreetState {
   resetWalk: () => void
   setTourStep: (step: number, caption: string, total: number, duration: number) => void
   setHovered: (id: number | null) => void
+  setPointerLocked: (locked: boolean) => void
   setIndexOpen: (open: boolean) => void
   toggleUi: () => void
   setUiHidden: (hidden: boolean) => void
@@ -55,6 +58,7 @@ export const useStreet = create<StreetState>()((set, get) => ({
   indexOpen: false,
   uiHidden: false,
   soundOn: false,
+  pointerLocked: false,
 
   devs: [],
   city: null,
@@ -136,6 +140,10 @@ export const useStreet = create<StreetState>()((set, get) => ({
 
   setHovered: (id) => {
     if (get().hoveredId !== id) set({ hoveredId: id })
+  },
+
+  setPointerLocked: (locked) => {
+    if (get().pointerLocked !== locked) set({ pointerLocked: locked, ...(locked ? {} : {}) })
   },
 
   setIndexOpen: (open) => {

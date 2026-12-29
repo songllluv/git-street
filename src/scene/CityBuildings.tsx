@@ -12,12 +12,14 @@ import {
   SCENE_FOG_DENSITY,
 } from './cityConfig'
 import { getGlowTexture } from './textures'
+import { ATLAS_COLS, SIGN_ASPECT, createLanguageAtlas, languageAtlasRows } from './languageAtlas'
 
 // ── shaders ────────────────────────────────────────────────────────────────
 
 const VERTEX_SHADER = /* glsl */ `
   attribute vec4 aMisc;
   attribute vec3 aAccent;
+  attribute float aLang;
 
   uniform vec3 uFocusPos; // x, z, radius
   uniform float uFocusMix;
@@ -35,6 +37,7 @@ const VERTEX_SHADER = /* glsl */ `
   varying float vGhost;
   varying float vSelf;
   varying float vHighlight;
+  varying float vLang;
 
   void main() {
     vec4 instPos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -53,6 +56,7 @@ const VERTEX_SHADER = /* glsl */ `
     vSize = scale;
     vMisc = aMisc;
     vAccent = aAccent;
+    vLang = aLang;
     vFogDepth = -mvPos.z;
 
     if (abs(normal.y) > 0.5) {
@@ -80,9 +84,13 @@ const VERTEX_SHADER = /* glsl */ `
 `
 
 const FRAGMENT_SHADER = /* glsl */ `
-  uniform float uTime;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
+  uniform sampler2D uSignAtlas;
+  uniform float uSignRows;
+
+  const float ATLAS_COLS = ${ATLAS_COLS.toFixed(1)};
+  const float SIGN_ASPECT = ${SIGN_ASPECT.toFixed(1)};
 
   varying vec3 vWorldPos;
   varying vec3 vNormal;
@@ -95,6 +103,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying float vGhost;
   varying float vSelf;
   varying float vHighlight;
+  varying float vLang;
 
   float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -180,7 +189,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       float key = 0.58 + 0.42 * max(dot(vNormal, normalize(vec3(-0.45, 0.35, 0.82))), 0.0);
       col *= key;
 
-      const float BASE_Y = 4.6;
+      // The language plaque sits above the shopfront; upper windows start above it.
+      const float BASE_Y = 5.72;
       float above = smoothstep(BASE_Y - 0.02, BASE_Y + 0.02, uv.y);
 
       // ── upper windows ─────────────────────────────────────────
@@ -225,7 +235,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec3 wcol = cool;
       if (r2 > 0.42) wcol = warm;
       if (r2 > 0.76) wcol = accent * 1.25 + vec3(0.12, 0.12, 0.14);
-      float bright = (0.5 + 0.85 * r3) * (0.86 + 0.14 * sin(uTime * (0.5 + r2 * 2.2) + r1 * 43.0));
+      // Static, warm/cool window brightness: no time-based shimmer in the generated city.
+      float bright = 0.5 + 0.85 * r3;
 
       vec3 glassCol = vec3(0.011, 0.016, 0.040) + accent * 0.025;
       vec3 avgWinCol = (cool * 0.42 + warm * 0.34 + (accent * 1.25 + 0.12) * 0.24) * 0.72;
@@ -265,6 +276,34 @@ const FRAGMENT_SHADER = /* glsl */ `
         col = mix(col * 0.75 + shopGlow, col, smoothstep(3.9, 4.0, uv.y));
       }
 
+      // ── primary_language plaque (atlas tile = langIdx + 1, 0 = generic) ──
+      {
+        float signH = 1.5;
+        float signW = min(faceW - 0.5, signH * SIGN_ASPECT);
+        float sx = (uv.x - (faceW - signW) * 0.5) / signW;
+        float sy = (uv.y - 4.08) / signH;
+        float sxw = fwidth(sx);
+        float syw = fwidth(sy);
+        float boardMask = windowBand(sx, 0.0, 1.0, sxw) * windowBand(sy, 0.0, 1.0, syw);
+        float frameMask = windowBand(sx, -0.045, 1.045, sxw) * windowBand(sy, -0.07, 1.07, syw);
+        if (frameMask > 0.001) {
+          float tile = max(floor(vLang + 0.5), 0.0);
+          float colI = mod(tile, ATLAS_COLS);
+          float rowI = floor(tile / ATLAS_COLS);
+          float u0 = colI / ATLAS_COLS;
+          float u1 = (colI + 1.0) / ATLAS_COLS;
+          float vTop = 1.0 - rowI / uSignRows;
+          float vBot = 1.0 - (rowI + 1.0) / uSignRows;
+          vec2 signUv = vec2(
+            mix(u0, u1, clamp(sx, 0.0, 1.0)),
+            mix(vBot, vTop, clamp(sy, 0.0, 1.0))
+          );
+          vec3 plaque = texture2D(uSignAtlas, signUv).rgb;
+          col = mix(col, vec3(0.010, 0.012, 0.026), frameMask * (1.0 - boardMask) * 0.92);
+          col = mix(col, plaque, boardMask);
+        }
+      }
+
       // ── crown trims, corner strips, core wash ─────────────────
       float topTrim = windowBand(uv.y, h - 0.44, h - 0.12, fwidth(uv.y));
       col += accent * topTrim * 1.9;
@@ -288,8 +327,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // hover / inspect highlight
-    col += accent * vHighlight * (0.07 + 0.07 * vSelf * (0.5 + 0.5 * sin(uTime * 3.4)));
+    // hover / inspect highlight (steady glow; no pulsing)
+    col += accent * vHighlight * (0.07 + 0.05 * vSelf);
 
     col = mix(col, uFogColor, fogF);
 
@@ -321,13 +360,14 @@ function createCityMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'GeneratedCityShader',
     uniforms: {
-      uTime: { value: 0 },
       uFocusPos: { value: new THREE.Vector3(0, 0, 40) },
       uFocusMix: { value: 0 },
       uHoverPos: { value: new THREE.Vector2(0, 0) },
       uHoverMix: { value: 0 },
       uFogColor: { value: new THREE.Color(SCENE_FOG_COLOR) },
       uFogDensity: { value: SCENE_FOG_DENSITY },
+      uSignAtlas: { value: null },
+      uSignRows: { value: 1 },
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
@@ -349,6 +389,7 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
 
   const misc = new Float32Array(count * 4)
   const accent = new Float32Array(count * 3)
+  const lang = new Float32Array(count)
   for (let i = 0; i < count; i += 1) {
     const g = chunk.indices[i]
     misc[i * 4] = (city.seed[g] % 1_048_573) / 1_048_573
@@ -358,9 +399,12 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
     accent[i * 3] = city.accentRGB[g * 3]
     accent[i * 3 + 1] = city.accentRGB[g * 3 + 1]
     accent[i * 3 + 2] = city.accentRGB[g * 3 + 2]
+    // Tile 0 is the generic plaque; language langIdx uses tile langIdx + 1.
+    lang[i] = city.langIdx[g] + 1
   }
   geometry.setAttribute('aMisc', new THREE.InstancedBufferAttribute(misc, 4))
   geometry.setAttribute('aAccent', new THREE.InstancedBufferAttribute(accent, 3))
+  geometry.setAttribute('aLang', new THREE.InstancedBufferAttribute(lang, 1))
 
   const mesh = new THREE.InstancedMesh(geometry, material, count)
   mesh.name = `CityChunk:${chunk.key}`
@@ -503,6 +547,18 @@ export function CityBuildings() {
     [material],
   )
 
+  // Build the primary_language plaque atlas once the city snapshot is known.
+  useLayoutEffect(() => {
+    if (!city) return
+    const atlas = createLanguageAtlas(city.languages, 8)
+    material.uniforms.uSignAtlas.value = atlas
+    material.uniforms.uSignRows.value = languageAtlasRows(city.languages.length)
+    return () => {
+      if (material.uniforms.uSignAtlas.value === atlas) material.uniforms.uSignAtlas.value = null
+      atlas.dispose()
+    }
+  }, [city, material])
+
   // Build the runtime for a new city model and pre-populate the landing view.
   useLayoutEffect(() => {
     const group = groupRef.current
@@ -590,8 +646,6 @@ export function CityBuildings() {
     const store = useStreet.getState()
     const uniforms = runtime.material.uniforms
 
-    uniforms.uTime.value = state.clock.elapsedTime
-
     // inspect cutaway
     const selected = resolveDeveloper(store.selectedId, runtime.city, store.devs)
     let focusTarget = 0
@@ -670,12 +724,6 @@ export function CityBuildings() {
   return (
     <>
       <group ref={groupRef} />
-
-      {/* city floor under the generated blocks */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]}>
-        <planeGeometry args={[4800, 4800]} />
-        <meshStandardMaterial color="#06050f" roughness={0.86} metalness={0.18} />
-      </mesh>
 
       {selectedGenerated && <SelectionBeacon dev={selectedGenerated} />}
     </>

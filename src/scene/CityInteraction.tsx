@@ -12,6 +12,8 @@ interface DownState {
   x: number
   y: number
   moved: number
+  /** pointer lock state at the moment of pressing */
+  locked: boolean
 }
 
 /**
@@ -19,10 +21,13 @@ interface DownState {
  *
  * R3F only knows about the 17 handcrafted hero buildings, so generated towers
  * are hovered and tapped here with a CPU ray–AABB pass over the chunks near
- * the camera. Hover refreshes every frame while the pointer rests on the
- * canvas (so walking changes the hovered tower under a still cursor). A short
- * pointerdown → pointerup without movement counts as a tap; hero taps stay
- * with R3F's own click handler.
+ * the camera.
+ *
+ * In free-roam with pointer lock the crosshair sits in the middle of the
+ * screen: hover and click both raycast from screen centre and inspect hero or
+ * generated towers alike. Without pointer lock (touch, drag fallback) the
+ * normal cursor position is used, taps inspect generated towers and hero taps
+ * stay with R3F's own click handler.
  */
 export function CityInteraction() {
   const gl = useThree((s) => s.gl)
@@ -36,13 +41,14 @@ export function CityInteraction() {
   }, [city, curated])
 
   const ndc = useRef(new THREE.Vector2(0, 0))
+  const centerNdc = useMemo(() => new THREE.Vector2(0, 0), [])
   const raycaster = useRef(new THREE.Raycaster())
   const inside = useRef(false)
-  const down = useRef<DownState>({ active: false, id: -1, x: 0, y: 0, moved: 0 })
+  const down = useRef<DownState>({ active: false, id: -1, x: 0, y: 0, moved: 0, locked: false })
 
-  const pickAtPointer = () => {
+  const pickAt = (coords: THREE.Vector2) => {
     if (!picker || !city) return null
-    raycaster.current.setFromCamera(ndc.current, camera)
+    raycaster.current.setFromCamera(coords, camera)
     const ray = raycaster.current.ray
     return picker.pick(
       { x: ray.origin.x, y: ray.origin.y, z: ray.origin.z },
@@ -66,8 +72,16 @@ export function CityInteraction() {
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       if (down.current.active) return
+      const store = useStreet.getState()
       inside.current = true
-      down.current = { active: true, id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }
+      down.current = {
+        active: true,
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        moved: 0,
+        locked: store.pointerLocked && e.pointerType === 'mouse',
+      }
       setNdc(e.clientX, e.clientY)
     }
 
@@ -75,21 +89,31 @@ export function CityInteraction() {
       inside.current = true
       setNdc(e.clientX, e.clientY)
       if (down.current.active && e.pointerId === down.current.id) {
-        const moved = Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y)
+        // Pointer-locked mouse movement reports movementX/Y instead of a moving position.
+        const moved = down.current.locked
+          ? down.current.moved + Math.hypot(e.movementX || 0, e.movementY || 0)
+          : Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y)
         if (moved > down.current.moved) down.current.moved = moved
       }
     }
 
     const finishPointer = (e: PointerEvent, cancelled: boolean) => {
       if (!down.current.active || e.pointerId !== down.current.id) return
+      const wasLocked = down.current.locked
       const wasTap = !cancelled && down.current.moved <= TAP_SLOP
       down.current.active = false
       down.current.id = -1
       if (!wasTap) return
       const store = useStreet.getState()
       if (store.phase !== 'free' || store.indexOpen) return
+      if (wasLocked) {
+        const hit = pickAt(centerNdc)
+        if (!hit) return
+        store.inspect(hit.kind === 'generated' ? city.generatedBase + hit.index : hit.index)
+        return
+      }
       setNdc(e.clientX, e.clientY)
-      const hit = pickAtPointer()
+      const hit = pickAt(ndc.current)
       // Hero taps keep flowing through R3F's click handler; generated towers are ours.
       if (hit && hit.kind === 'generated') {
         store.inspect(city.generatedBase + hit.index)
@@ -123,15 +147,17 @@ export function CityInteraction() {
       inside.current = false
       down.current.active = false
     }
-  }, [gl, city, picker, camera])
+  }, [gl, city, picker, camera, centerNdc])
 
   useFrame(() => {
     if (!picker || !city) return
     const store = useStreet.getState()
     if (store.phase !== 'free' || store.indexOpen) return
-    if (!inside.current || down.current.active) return
+    if (down.current.active) return
+    const locked = store.pointerLocked
+    if (!locked && !inside.current) return
 
-    const hit = pickAtPointer()
+    const hit = pickAt(locked ? centerNdc : ndc.current)
     let next: number | null = null
     if (hit) {
       next = hit.kind === 'generated' ? city.generatedBase + hit.index : hit.index

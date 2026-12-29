@@ -8,39 +8,77 @@ import {
   SIDEWALK_OUTER,
   STREET_HALF_LENGTH,
 } from '../data/snapshot'
+import { GRID_ROAD_HALF, MAIN_ROAD_NORTH_END, streetCenter } from '../data/roads'
 import type { Developer } from '../types'
 import { getGlowTexture, getSidewalkTexture, makeArchTexture } from './textures'
 import { PuddleMirror } from './PuddleMirror'
 
-const STREET_LENGTH = STREET_HALF_LENGTH * 2
 const SIDEWALK_WIDTH = SIDEWALK_OUTER - ROAD_HALF
 const SIDEWALK_CENTER_X = ROAD_HALF + SIDEWALK_WIDTH / 2
 
-const DASH_Z = Array.from({ length: 39 }, (_, i) => -121 + i * 6.4)
-const CROSSWALK_Z = [78.4, -71.5]
+/** E-W cross streets that cut through the curated boulevard between -128 and 128. */
+const CROSS_STREETS_Z: number[] = []
+for (let r = -4; r <= 3; r += 1) CROSS_STREETS_Z.push(streetCenter(r))
+
+/** Split [min, max] into pieces that skip every cross-street roadway. */
+function segmentsOutsideStreets(min: number, max: number, pad: number): Array<[number, number]> {
+  const cuts = CROSS_STREETS_Z.map((z) => [z - GRID_ROAD_HALF - pad, z + GRID_ROAD_HALF + pad] as [number, number])
+    .filter(([a, b]) => b > min && a < max)
+    .sort((a, b) => a[0] - b[0])
+  const out: Array<[number, number]> = []
+  let cursor = min
+  for (const [a, b] of cuts) {
+    if (a > cursor) out.push([cursor, Math.min(a, max)])
+    cursor = Math.max(cursor, b)
+  }
+  if (cursor < max) out.push([cursor, max])
+  return out.filter(([a, b]) => b - a > 0.05)
+}
+
+const SIDEWALK_SEGMENTS = segmentsOutsideStreets(-STREET_HALF_LENGTH, STREET_HALF_LENGTH, 0.02)
+const MARKING_SEGMENTS = segmentsOutsideStreets(MAIN_ROAD_NORTH_END + 0.4, STREET_HALF_LENGTH - 0.4, 0.5)
+
+/** Dashed lane dividers along the main boulevard, kept clear of every junction. */
+const DASH_Z: number[] = []
+for (let z = -118; z <= 124; z += 6.4) {
+  if (CROSS_STREETS_Z.some((sz) => Math.abs(z - sz) < GRID_ROAD_HALF + 2.0)) continue
+  DASH_Z.push(z)
+}
+
+/** Zebra crossings on the main boulevard just before each E-W street + the entrance. */
+const ZEBRA_Z: number[] = [ARCH_Z + 7.5]
+for (const sz of CROSS_STREETS_Z) {
+  const before = sz - (GRID_ROAD_HALF + 1.55)
+  const after = sz + (GRID_ROAD_HALF + 1.55)
+  if (before > MAIN_ROAD_NORTH_END + 1.5) ZEBRA_Z.push(before)
+  if (after < STREET_HALF_LENGTH - 1.5) ZEBRA_Z.push(after)
+}
 const CROSSWALK_X = Array.from({ length: 11 }, (_, i) => -5.5 + i * 1.1)
-const CROSSWALK_Z_DOUBLE = CROSSWALK_Z.flatMap((z) => CROSSWALK_Z.map(() => z))
 
 function RoadMarkings() {
   return (
     <group>
-      {/* double amber centre line */}
-      {[-0.22, 0.22].map((x) => (
-        <mesh key={x} position={[x, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.1, STREET_LENGTH - 8]} />
-          <meshBasicMaterial color="#b8882f" transparent opacity={0.68} />
-        </mesh>
-      ))}
+      {/* double amber centre line, broken at every junction */}
+      {MARKING_SEGMENTS.flatMap(([z0, z1], i) =>
+        [-0.22, 0.22].map((x) => (
+          <mesh key={`c-${i}-${x}`} position={[x, 0.016, (z0 + z1) / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.1, z1 - z0]} />
+            <meshBasicMaterial color="#b8882f" transparent opacity={0.68} />
+          </mesh>
+        )),
+      )}
       {/* edge lines */}
-      {[-6.55, 6.55].map((x) => (
-        <mesh key={x} position={[x, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.09, STREET_LENGTH - 8]} />
-          <meshBasicMaterial color="#7f8aa8" transparent opacity={0.5} />
-        </mesh>
-      ))}
+      {MARKING_SEGMENTS.flatMap(([z0, z1], i) =>
+        [-6.55, 6.55].map((x) => (
+          <mesh key={`e-${i}-${x}`} position={[x, 0.016, (z0 + z1) / 2]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[0.09, z1 - z0]} />
+            <meshBasicMaterial color="#7f8aa8" transparent opacity={0.5} />
+          </mesh>
+        )),
+      )}
 
       {/* dashed lane dividers */}
-      <Instances limit={100} frustumCulled={false}>
+      <Instances limit={DASH_Z.length * 2} frustumCulled={false}>
         <boxGeometry args={[0.12, 0.012, 2.5]} />
         <meshBasicMaterial color="#aeb9d4" transparent opacity={0.5} />
         {[-3.55, 3.55].flatMap((x) =>
@@ -48,16 +86,14 @@ function RoadMarkings() {
         )}
       </Instances>
 
-      {/* zebra crossings */}
-      <Instances limit={30} frustumCulled={false}>
+      {/* zebra crossings at each cross street and at the entrance */}
+      <Instances limit={ZEBRA_Z.length * CROSSWALK_X.length} frustumCulled={false}>
         <boxGeometry args={[0.56, 0.012, 2.5]} />
         <meshBasicMaterial color="#c9d3e6" transparent opacity={0.62} />
         {CROSSWALK_X.flatMap((x) =>
-          CROSSWALK_Z.map((z) => <Instance key={`${x}-${z}`} position={[x, 0.013, z]} />),
+          ZEBRA_Z.map((z) => <Instance key={`${x}-${z}`} position={[x, 0.013, z]} />),
         )}
       </Instances>
-      {/* (keeps the layout array referenced for future crosswalk lanes) */}
-      <group visible={false} position={[0, 0, CROSSWALK_Z_DOUBLE[0] ?? 0]} />
     </group>
   )
 }
@@ -67,34 +103,53 @@ function Sidewalk({ side }: { side: -1 | 1 }) {
   const x = side * SIDEWALK_CENTER_X
   return (
     <group>
-      {/* body + slab top with tiled wet-concrete texture */}
-      <mesh position={[x, 0.11, 0]}>
-        <boxGeometry args={[SIDEWALK_WIDTH, 0.22, STREET_LENGTH]} />
-        <meshStandardMaterial color="#0b0d19" roughness={0.65} metalness={0.35} />
-      </mesh>
-      <mesh position={[x, 0.228, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[SIDEWALK_WIDTH, STREET_LENGTH]} />
-        <meshStandardMaterial map={texture} roughness={0.42} metalness={0.45} color="#dfe4f5" />
-      </mesh>
-      {/* raised curb */}
-      <mesh position={[side * (ROAD_HALF + 0.14), 0.16, 0]}>
-        <boxGeometry args={[0.3, 0.32, STREET_LENGTH]} />
-        <meshStandardMaterial color="#1b2035" roughness={0.5} metalness={0.5} />
-      </mesh>
-      {/* thin cyan under-curb glow running the length of the street */}
-      <mesh position={[side * (ROAD_HALF + 0.015), 0.036, 0]}>
-        <boxGeometry args={[0.035, 0.035, STREET_LENGTH]} />
-        <meshBasicMaterial color="#1aa9cf" toneMapped={false} />
-      </mesh>
-      {/* yellow tactile strip near the curb, in segments */}
-      {Array.from({ length: 17 }, (_, i) => -120 + i * 15).map((z) => (
-        <mesh key={z} position={[side * (ROAD_HALF + 0.95), 0.234, z]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[0.26, 6]} />
-          <meshStandardMaterial color="#8f7426" roughness={0.6} metalness={0.25} transparent opacity={0.55} />
-        </mesh>
-      ))}
+      {SIDEWALK_SEGMENTS.map(([z0, z1]) => {
+        const len = z1 - z0
+        const cz = (z0 + z1) / 2
+        const tactile = tactileStrips(z0, z1)
+        return (
+          <group key={`${side}-${z0.toFixed(1)}`} position={[0, 0, cz]}>
+            {/* body + slab top with tiled wet-concrete texture */}
+            <mesh position={[x, 0.11, 0]}>
+              <boxGeometry args={[SIDEWALK_WIDTH, 0.22, len]} />
+              <meshStandardMaterial color="#0b0d19" roughness={0.65} metalness={0.35} />
+            </mesh>
+            <mesh position={[x, 0.228, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[SIDEWALK_WIDTH, len]} />
+              <meshStandardMaterial map={texture} roughness={0.42} metalness={0.45} color="#dfe4f5" />
+            </mesh>
+            {/* raised curb */}
+            <mesh position={[side * (ROAD_HALF + 0.14), 0.16, 0]}>
+              <boxGeometry args={[0.3, 0.32, len]} />
+              <meshStandardMaterial color="#1b2035" roughness={0.5} metalness={0.5} />
+            </mesh>
+            {/* thin cyan under-curb glow */}
+            <mesh position={[side * (ROAD_HALF + 0.015), 0.036, 0]}>
+              <boxGeometry args={[0.035, 0.035, len]} />
+              <meshBasicMaterial color="#1aa9cf" toneMapped={false} />
+            </mesh>
+            {/* yellow tactile strip near the curb, in segments */}
+            {tactile.map(([t0, t1]) => (
+              <mesh
+                key={t0}
+                position={[side * (ROAD_HALF + 0.95), 0.234, (t0 + t1) / 2 - cz]}
+                rotation={[-Math.PI / 2, 0, 0]}
+              >
+                <planeGeometry args={[0.26, t1 - t0]} />
+                <meshStandardMaterial color="#8f7426" roughness={0.6} metalness={0.25} transparent opacity={0.55} />
+              </mesh>
+            ))}
+          </group>
+        )
+      })}
     </group>
   )
+}
+
+function tactileStrips(z0: number, z1: number): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  for (let z = z0 + 2; z + 6 <= z1 - 1; z += 13) out.push([z, z + 6])
+  return out
 }
 
 function EntranceArch() {
@@ -180,7 +235,7 @@ function NeonSpills({ devs }: { devs: Developer[] }) {
   const spills = useMemo(() => {
     const picks = devs.filter((d) => !d.landmark && d.slot % 2 === 1)
     return picks.map((d, i) => {
-      const z = d.landmark ? d.z : d.z + (i % 2 === 0 ? 3.5 : -3)
+      const z = d.z + (i % 2 === 0 ? 3.5 : -3)
       const x = d.side * 2.4
       return {
         key: d.id,
@@ -208,24 +263,24 @@ function NeonSpills({ devs }: { devs: Developer[] }) {
           />
         </mesh>
       ))}
-      {/* landmark lime reflection pool on the end plaza */}
-      <mesh position={[0, 0.021, LANDMARK_FRONT_Z + 9]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-        <planeGeometry args={[18, 24]} />
+      {/* landmark lime reflection pool on the forecourt (kept subtle and steady) */}
+      <mesh position={[0, 0.024, LANDMARK_FRONT_Z + 4.5]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+        <planeGeometry args={[15, 12]} />
         <meshBasicMaterial
           map={getGlowTexture('#c8ff3d')}
           transparent
-          opacity={0.24}
+          opacity={0.16}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
         />
       </mesh>
-      <mesh position={[0, 0.021, LANDMARK_FRONT_Z + 14]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-        <planeGeometry args={[14, 18]} />
+      <mesh position={[0, 0.024, LANDMARK_FRONT_Z + 6.5]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
+        <planeGeometry args={[11, 9]} />
         <meshBasicMaterial
           map={getGlowTexture('#ff2e88')}
           transparent
-          opacity={0.2}
+          opacity={0.13}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
@@ -238,12 +293,7 @@ function NeonSpills({ devs }: { devs: Developer[] }) {
 export function Street({ devs }: { devs: Developer[] }) {
   return (
     <group>
-      {/* dark, slightly damp asphalt base; the puddles live in PuddleMirror above it */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-        <planeGeometry args={[ROAD_HALF * 2, STREET_LENGTH]} />
-        <meshStandardMaterial color="#0a0d1b" roughness={0.46} metalness={0.52} />
-      </mesh>
-
+      {/* Main-street asphalt is painted by CityGround; puddles live in PuddleMirror above it. */}
       <RoadMarkings />
       <Sidewalk side={-1} />
       <Sidewalk side={1} />
@@ -253,10 +303,10 @@ export function Street({ devs }: { devs: Developer[] }) {
 
       {/* manhole covers */}
       {[
-        [-2.2, 52],
-        [2.6, 22],
-        [-1.6, -22],
-        [2.4, -58],
+        [-2.2, 40],
+        [2.6, 10],
+        [-1.6, -34],
+        [2.4, -66],
       ].map(([x, z]) => (
         <group key={`${x}-${z}`} position={[x, 0.019, z]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>

@@ -110,13 +110,15 @@ export function Building({ dev }: Props) {
   const handlePointerOver = (event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation()
     const s = useStreet.getState()
-    if (s.phase !== 'free') return
+    // Pointer-locked aim/hover/click is resolved from screen centre in CityInteraction.
+    if (s.phase !== 'free' || s.pointerLocked) return
     s.setHovered(dev.id)
   }
 
   const handlePointerOut = (event: ThreeEvent<PointerEvent>) => {
     event.stopPropagation()
     const s = useStreet.getState()
+    if (s.pointerLocked) return
     if (s.hoveredId === dev.id) s.setHovered(null)
   }
 
@@ -124,7 +126,7 @@ export function Building({ dev }: Props) {
     event.stopPropagation()
     if (event.delta > 8) return
     const s = useStreet.getState()
-    if (s.phase === 'free') s.inspect(dev.id)
+    if (s.phase === 'free' && !s.pointerLocked) s.inspect(dev.id)
   }
 
   return (
@@ -321,14 +323,15 @@ export function Building({ dev }: Props) {
           </mesh>
           <mesh position={[0, 34, -d / 2 - 3.6]}>
             <torusGeometry args={[22.5, 0.13, 8, 72]} />
-            <meshBasicMaterial color="#ff2e88" toneMapped={false} transparent opacity={0.62} />
+            <meshBasicMaterial color="#ff2e88" toneMapped={false} transparent opacity={0.42} />
           </mesh>
-          <sprite position={[0, 32, -d / 2 - 2.2]} scale={[62, 62, 1]}>
+          {/* soft steady backdrop halo (kept dim so bloom never sparkles on the 总店) */}
+          <sprite position={[0, 32, -d / 2 - 2.2]} scale={[54, 54, 1]}>
             <spriteMaterial
               map={getGlowTexture('#c8ff3d')}
               blending={THREE.AdditiveBlending}
               transparent
-              opacity={0.36}
+              opacity={0.16}
               depthWrite={false}
               toneMapped={false}
             />

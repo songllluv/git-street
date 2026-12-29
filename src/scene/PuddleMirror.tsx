@@ -2,17 +2,26 @@ import { useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import {
+  ALLEY_HALF,
+  BLOCK_D,
+  CITY_PX,
+  CITY_PZ,
+  GRID_ROAD_HALF,
+  MAIN_ROAD_NORTH_END,
+} from '../data/roads'
 import { ROAD_HALF, STREET_HALF_LENGTH } from '../data/snapshot'
 
 /**
- * Rain puddles on the road.
+ * Rain puddles on the whole road network.
  *
- * A planar Reflector re-renders the street from a mirrored camera every frame.
- * Its custom shader sculpts that mirror with Perlin noise: the fbm height field
- * is thresholded into puddle masks, and the reflection only appears where the
- * noise rises above the threshold. A wider, softer band around each threshold
- * leaves a damp sheen, rain ripples disturb the reflection lookup, and a
- * fresnel term keeps steeper (near) puddles dimmer than grazing (far) ones.
+ * A single planar Reflector re-renders the scene from the mirrored camera.
+ * The custom fragment shader evaluates the same Manhattan grid as CityGround
+ * (main boulevard, N-S avenues, E-W cross streets, block alleys, landmark
+ * forecourt) and only lets puddles / damp sheen appear on asphalt. A Perlin
+ * fbm height field is thresholded into puddle masks; a five-tap softened
+ * lookup and a very gentle ripple keep reflections calm instead of shimmering
+ * (the previous sharper, faster ripple made the Git City landmark flicker).
  */
 
 const VERTEX_SHADER = /* glsl */ `
@@ -44,6 +53,15 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying vec4 vReflectUv;
   varying vec3 vWorldPos;
 
+  const float PX = ${CITY_PX.toFixed(2)};
+  const float PZ = ${CITY_PZ.toFixed(2)};
+  const float BLOCK_D = ${BLOCK_D.toFixed(2)};
+  const float GRID_HALF = ${GRID_ROAD_HALF.toFixed(2)};
+  const float ALLEY_HALF = ${ALLEY_HALF.toFixed(2)};
+  const float MAIN_HALF = ${ROAD_HALF.toFixed(2)};
+  const float MAIN_NORTH = ${MAIN_ROAD_NORTH_END.toFixed(2)};
+  const float MAIN_SOUTH = ${STREET_HALF_LENGTH.toFixed(2)};
+
   // ── 2D gradient (Perlin) noise ──────────────────────────────────────────
   vec2 gradient(vec2 cell) {
     float angle = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453) * 6.2831853;
@@ -74,38 +92,71 @@ const FRAGMENT_SHADER = /* glsl */ `
     return value;
   }
 
+  // 1 on the drivable / puddle-capable network, 0 on sidewalks and block interiors.
+  float wetMask(vec2 w) {
+    float absX = abs(w.x);
+    float city = 1.0 - smoothstep(1250.0, 1380.0, max(absX, abs(w.y)));
+    float dA = abs(mod(w.x, PX) - PX * 0.5);
+    float dS = abs(mod(w.y, PZ) - PZ * 0.5);
+    float avenue = (1.0 - smoothstep(GRID_HALF - 0.3, GRID_HALF, dA)) * city;
+    float street = (1.0 - smoothstep(GRID_HALF - 0.3, GRID_HALF, dS)) * city;
+    float mainRoad = (1.0 - smoothstep(MAIN_HALF - 0.3, MAIN_HALF, absX)) *
+      smoothstep(MAIN_NORTH - 0.1, MAIN_NORTH + 0.15, w.y) *
+      (1.0 - smoothstep(MAIN_SOUTH - 0.15, MAIN_SOUTH + 0.1, w.y));
+
+    float col = floor(w.x / PX + 0.5);
+    float row = floor(w.y / PZ + 0.5);
+    float present = step(0.5, abs(col)) + step(4.5, abs(row));
+    present = clamp(present, 0.0, 1.0);
+    float alley = (1.0 - smoothstep(ALLEY_HALF - 0.14, ALLEY_HALF, abs(w.x - col * PX))) *
+      (1.0 - smoothstep(BLOCK_D * 0.5 - 0.2, BLOCK_D * 0.5, abs(w.y - row * PZ))) * present;
+
+    // Glossy landmark forecourt between the last cross street and the tower.
+    float plaza = (1.0 - smoothstep(11.5, 15.5, absX)) *
+      smoothstep(-116.0, -113.0, w.y) * (1.0 - smoothstep(-90.2, -88.6, w.y));
+
+    return clamp(max(max(max(avenue, street), max(mainRoad, alley)), plaza), 0.0, 1.0);
+  }
+
   void main() {
     vec2 world = vWorldPos.xz;
+    float road = wetMask(world);
+    if (road <= 0.001) discard;
 
     // ── Perlin height field, remapped to roughly [0, 1] ────────────────────
     vec2 q = world * uScale;
-    float drift = uTime * 0.004;
+    float drift = uTime * 0.0012;
     float height = fbm(q + vec2(drift, drift * 0.6)) * 0.86 + 0.5;
 
-    // The crowned road centre sheds water; puddles gather towards the gutters.
+    // The crowned main boulevard sheds water; puddles gather toward its gutters.
+    float mainMask = (1.0 - smoothstep(MAIN_HALF - 0.2, MAIN_HALF, abs(world.x))) *
+      smoothstep(MAIN_NORTH - 0.1, MAIN_NORTH + 0.1, world.y) *
+      (1.0 - smoothstep(MAIN_SOUTH - 0.1, MAIN_SOUTH + 0.1, world.y));
     float side = abs(world.x);
-    height -= 0.075 * (1.0 - smoothstep(0.5, 5.2, side));
-    height += 0.085 * smoothstep(3.6, 6.9, side);
+    height -= mainMask * 0.075 * (1.0 - smoothstep(0.5, 5.2, side));
+    height += mainMask * 0.085 * smoothstep(3.6, 6.9, side);
 
     // Threshold the height: above it = standing water, below it = dry asphalt.
-    float pool = smoothstep(uThreshold - uSoftness, uThreshold + uSoftness, height);
-    float damp = smoothstep(uThreshold - 0.13, uThreshold + 0.01, height) * (1.0 - pool);
+    float pool = smoothstep(uThreshold - uSoftness, uThreshold + uSoftness, height) * road;
+    float damp = smoothstep(uThreshold - 0.13, uThreshold + 0.01, height) * (1.0 - pool) * road;
 
-    // ── rain ripples: two drifting noise fields push the reflection lookup ──
-    vec2 rq = q * 3.4;
+    // ── rain ripples: slow, low-amplitude distortion (no aggressive flicker) ──
+    vec2 rq = q * 2.9;
     vec2 ripple = vec2(
-      fbm(rq + vec2(0.0, -uTime * 0.85)),
-      fbm(rq + vec2(5.2, -uTime * 0.7) + 2.3)
+      fbm(rq + vec2(0.0, -uTime * 0.24)),
+      fbm(rq + vec2(5.2, -uTime * 0.19) + 2.3)
     );
     vec2 uv = vReflectUv.xy / max(vReflectUv.w, 0.0001);
-    uv += ripple * uRipple * (0.3 + 0.7 * pool);
+    uv += ripple * uRipple * (0.25 + 0.75 * pool);
     uv = clamp(uv, vec2(0.002), vec2(0.998));
 
-    // Soft three-tap lookup: crisper in the middle of a puddle, softer at its rim.
-    float spread = mix(0.0042, 0.0011, pool);
-    vec3 refl = texture2D(tDiffuse, uv).rgb * 0.56;
-    refl += texture2D(tDiffuse, uv + vec2(spread, spread * 0.45)).rgb * 0.22;
-    refl += texture2D(tDiffuse, uv + vec2(-spread * 0.7, -spread)).rgb * 0.22;
+    // Five-tap soft mirror lookup: crisper at a puddle's heart, softer at its rim.
+    float spread = mix(0.0025, 0.00085, pool);
+    vec3 refl = texture2D(tDiffuse, uv).rgb * 0.36;
+    refl += texture2D(tDiffuse, uv + vec2(spread, spread * 0.35)).rgb * 0.16;
+    refl += texture2D(tDiffuse, uv + vec2(-spread * 0.8, spread * 0.5)).rgb * 0.16;
+    refl += texture2D(tDiffuse, uv + vec2(spread * 0.45, -spread)).rgb * 0.16;
+    refl += texture2D(tDiffuse, uv + vec2(-spread * 0.55, -spread * 0.7)).rgb * 0.16;
 
     // Grazing angles mirror almost fully; steep looks down are weaker.
     vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -136,7 +187,8 @@ const PUDDLE_SHADER = {
     uScale: { value: 0.125 },
     uThreshold: { value: 0.555 },
     uSoftness: { value: 0.03 },
-    uRipple: { value: 0.0075 },
+    // Calm, low-amplitude ripple (was 0.0075 with fast scrolling noise).
+    uRipple: { value: 0.0022 },
     uReflectivity: { value: 1 },
     uTint: { value: new THREE.Vector3(0.9, 0.95, 1.06) },
   },
@@ -145,6 +197,8 @@ const PUDDLE_SHADER = {
 }
 
 const REFLECTION_Y = 0.03
+/** One large reflector covers the whole streamed city; the shader masks puddles. */
+const MIRROR_SPAN = 2800
 
 export function PuddleMirror() {
   const gl = useThree((s) => s.gl)
@@ -157,7 +211,7 @@ export function PuddleMirror() {
     const textureWidth = THREE.MathUtils.clamp(Math.round(buffer.x * scale), 512, 1280)
     const textureHeight = THREE.MathUtils.clamp(Math.round(buffer.y * scale), 320, 800)
 
-    const mesh = new Reflector(new THREE.PlaneGeometry(ROAD_HALF * 2, STREET_HALF_LENGTH * 2), {
+    const mesh = new Reflector(new THREE.PlaneGeometry(MIRROR_SPAN, MIRROR_SPAN), {
       clipBias: 0.003,
       textureWidth,
       textureHeight,
@@ -174,6 +228,10 @@ export function PuddleMirror() {
     material.transparent = true
     material.depthWrite = false
     material.toneMapped = true
+
+    if (import.meta.env.DEV) {
+      ;(window as unknown as { __gitStreetMirror?: unknown }).__gitStreetMirror = material
+    }
 
     return mesh
   }, [gl])

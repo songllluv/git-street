@@ -4,10 +4,8 @@ import {
   Bloom,
   ChromaticAberration,
   EffectComposer,
-  Noise,
   Vignette,
 } from '@react-three/postprocessing'
-import { BlendFunction } from 'postprocessing'
 import * as THREE from 'three'
 import type { Developer } from '../types'
 import { Building } from './Building'
@@ -17,6 +15,7 @@ import { Props } from './Props'
 import { Atmosphere } from './Atmosphere'
 import { CameraRig } from './CameraRig'
 import { CityBuildings } from './CityBuildings'
+import { CityGround } from './CityGround'
 import { CityInteraction } from './CityInteraction'
 import { SCENE_FOG_COLOR, SCENE_FOG_DENSITY } from './cityConfig'
 
@@ -33,7 +32,7 @@ const STREET_LIGHTS: StreetLight[] = [
   { position: [-2.4, 8.6, 14], color: '#3fdcff', intensity: 460, distance: 42 },
   { position: [2.4, 8.6, -18], color: '#ffb066', intensity: 520, distance: 46 },
   { position: [-2.4, 9.0, -48], color: '#b06cff', intensity: 500, distance: 44 },
-  { position: [0, 10.2, -74], color: '#c8ff3d', intensity: 640, distance: 52 },
+  { position: [0, 10.2, -92], color: '#c8ff3d', intensity: 620, distance: 54 },
 ]
 
 function Lights() {
@@ -77,6 +76,7 @@ export function StreetScene({ devs }: { devs: Developer[] }) {
 
       <Lights />
       <Sky />
+      <CityGround />
       <CityBuildings />
       <Street devs={devs} />
       <Props devs={devs} />
@@ -98,7 +98,6 @@ export function StreetScene({ devs }: { devs: Developer[] }) {
           radius={0.72}
         />
         <ChromaticAberration offset={caOffset} />
-        <Noise opacity={0.032} blendFunction={BlendFunction.SCREEN} />
         <Vignette offset={0.2} darkness={0.66} eskil={false} />
       </EffectComposer>
     </Canvas>

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Developer } from '../types'
 import { formatCompact, formatInt, hexToRgba } from '../lib/format'
 import { clamp, mulberry32 } from '../lib/random'
+import { drawLanguageIcon } from './languageAtlas'
 
 type Ctx = CanvasRenderingContext2D
 
@@ -428,21 +429,32 @@ function makeMainSignTexture(dev: Developer, anisotropy: number): THREE.CanvasTe
   ctx.textBaseline = 'middle'
   ctx.fillText(label, 58, 56)
 
+  // primary_language icon chip (Simple Icons glyph, generic </> fallback)
+  ctx.save()
+  rr(ctx, 56, 86, 70, 70, 12)
+  ctx.fillStyle = hexToRgba(accent, 0.14)
+  ctx.fill()
+  ctx.strokeStyle = hexToRgba(accent, 0.78)
+  ctx.lineWidth = 2
+  ctx.stroke()
+  drawLanguageIcon(ctx, dev.language === 'Unknown' ? null : dev.language, 70, 100, 42, accent)
+  ctx.restore()
+
   // vertical divider before stats
   ctx.fillStyle = hexToRgba(accent, 0.35)
   ctx.fillRect(W - 286, 46, 2, H - 92)
 
   // main handle / title
   const title = dev.landmark ? 'GIT CITY' : `@${dev.login}`
-  fitFont(ctx, title, W - 386, 108, 900, FONT_DISPLAY, 0, 42)
+  fitFont(ctx, title, W - 486, 100, 900, FONT_DISPLAY, 0, 36)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = '#fff8ea'
   ctx.shadowColor = accent
   ctx.shadowBlur = 26
-  ctx.fillText(title, 58, 166)
+  ctx.fillText(title, 146, 160)
   ctx.shadowBlur = 0
-  ctx.fillText(title, 58, 166)
+  ctx.fillText(title, 146, 160)
 
   // stars block
   const stars = formatInt(dev.stars)

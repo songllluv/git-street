@@ -38,8 +38,8 @@ export const SLOT_START_Z = 68
 export const SLOT_STEP = 18.6
 export const STREET_HALF_LENGTH = 128
 /** entrance torii / gantry */
-export const ARCH_Z = 86
-export const LANDMARK_Z = -93
+export const ARCH_Z = 78
+export const LANDMARK_Z = -105
 export const LANDMARK_WIDTH = 20
 export const LANDMARK_DEPTH = 14
 export const LANDMARK_HEIGHT = 56
@@ -390,7 +390,9 @@ function cellOrderFor(block: BlockSlot): CellOffset[] {
   const cells: Array<CellOffset & { d2: number; az: number; ax: number; r: number; c: number }> = []
   for (let r = 0; r < CITY_ROWS; r += 1) {
     for (let c = 0; c < CITY_COLS; c += 1) {
-      const x = x0 + CITY_CELL_X * (c + 0.5)
+      // Split each block into two 3-column halves around a 4.4 m service alley.
+      const lx = c < 3 ? 4.2 + c * 8.5 : 34.0 + (c - 3) * 8.5
+      const x = x0 + lx
       const z = z0 + CITY_CELL_Z * (r + 0.5)
       const dx = Math.max(0, Math.abs(x) - CITY_CORRIDOR_HALF_X)
       const dz = Math.max(0, Math.abs(z) - CITY_CORRIDOR_HALF_Z)

@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Line, RoundedBox } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Developer } from '../types'
-import { clamp, hashString, lerp, mulberry32 } from '../lib/random'
+import { hashString, lerp, mulberry32 } from '../lib/random'
+import {
+  GRID_ROAD_HALF,
+  avenueCenter,
+  avenueDist,
+  streetCenter,
+  streetDist,
+} from '../data/roads'
 import { formatInt } from '../lib/format'
 import { useStreet } from '../lib/store'
 import {
@@ -408,172 +414,171 @@ function VendingMachines() {
   )
 }
 
-// ── traffic ─────────────────────────────────────────────────────────────────
+// ── parked cars (static neon street dressing, no moving traffic) ────────────
 
-const TRAFFIC_MIN_Z = -82
-const TRAFFIC_MAX_Z = 142
-const TRAFFIC_SPAN = TRAFFIC_MAX_Z - TRAFFIC_MIN_Z
-const LANE_X = 4.95
-
-interface CarDef {
-  dir: 1 | -1
-  z0: number
-  speed: number
+interface ParkedCar {
+  x: number
+  z: number
+  yaw: number
   paint: string
-  underglow: string
+  glow: string
 }
 
-const CARS: CarDef[] = [
-  { dir: -1, z0: 112, speed: 13.2, paint: '#2ee6ff', underglow: '#2ee6ff' },
-  { dir: -1, z0: 56, speed: 11.4, paint: '#ff3d8f', underglow: '#ff2e88' },
-  { dir: -1, z0: -6, speed: 14.2, paint: '#dfe8ff', underglow: '#7fd4ff' },
-  { dir: -1, z0: -58, speed: 12.1, paint: '#ffb347', underglow: '#ff9b3d' },
-  { dir: 1, z0: 84, speed: 12.6, paint: '#c8ff3d', underglow: '#c8ff3d' },
-  { dir: 1, z0: 26, speed: 10.8, paint: '#39a7ff', underglow: '#3f9dff' },
-  { dir: 1, z0: -30, speed: 13.8, paint: '#b388ff', underglow: '#b388ff' },
-  { dir: 1, z0: -66, speed: 11.9, paint: '#ff5d5d', underglow: '#ff4f6d' },
-]
+const CAR_PAINTS = ['#2ee6ff', '#ff3d8f', '#dfe8ff', '#ffb347', '#c8ff3d', '#39a7ff', '#b388ff', '#ff5d5d', '#8a94b8', '#f2f4ff', '#56d6b0', '#ff8a5c']
+const CAR_GLOWS = ['#2ee6ff', '#ff2e88', '#c8ff3d', '#7fd4ff', '#ffb347', '#b388ff']
 
-function wrap(value: number, min: number, span: number): number {
-  return ((((value - min) % span) + span) % span) + min
+function buildParkedCars(): ParkedCar[] {
+  const rng = mulberry32(hashString('git-street-parked-cars-v2'))
+  const raw: Array<ParkedCar & { score: number }> = []
+  const push = (x: number, z: number, yaw: number) => {
+    raw.push({
+      x,
+      z,
+      yaw,
+      paint: CAR_PAINTS[Math.floor(rng() * CAR_PAINTS.length)],
+      glow: CAR_GLOWS[Math.floor(rng() * CAR_GLOWS.length)],
+      score: Math.hypot(x, z + 10) + rng() * 90,
+    })
+  }
+
+  // Main boulevard: parallel parking along both curbs, clear of junctions and the arch.
+  for (const side of [-1, 1] as const) {
+    for (let z = -78; z <= 126; z += 5.4) {
+      if (streetDist(z) < GRID_ROAD_HALF + 3.4) continue
+      if (Math.abs(z - 86) < 5.5) continue
+      if (rng() > 0.42) continue
+      push(side * 5.72 + (rng() - 0.5) * 0.12, z + (rng() - 0.5) * 0.8, side > 0 ? 0 : Math.PI)
+    }
+  }
+
+  // N-S avenues: curb parking either side, strictly in the block stretches.
+  for (let c = -6; c <= 5; c += 1) {
+    const ax = avenueCenter(c)
+    for (const side of [-1, 1] as const) {
+      for (let z = -260; z <= 280; z += 9.4) {
+        if (streetDist(z) < GRID_ROAD_HALF + 3.3) continue
+        if (rng() > 0.2) continue
+        push(
+          ax + side * 2.36 + (rng() - 0.5) * 0.1,
+          z + (rng() - 0.5) * 2.0,
+          side > 0 ? 0 : Math.PI,
+        )
+      }
+    }
+  }
+
+  // E-W cross streets: parking along both curbs between avenues (and away from the main street).
+  for (let r = -7; r <= 7; r += 1) {
+    const sz = streetCenter(r)
+    for (const side of [-1, 1] as const) {
+      for (let x = -330; x <= 330; x += 10.6) {
+        if (Math.abs(x) < 12) continue
+        if (avenueDist(x) < GRID_ROAD_HALF + 3.3) continue
+        if (rng() > 0.17) continue
+        push(
+          x + (rng() - 0.5) * 2.0,
+          sz + side * 2.36 + (rng() - 0.5) * 0.1,
+          side < 0 ? -Math.PI / 2 : Math.PI / 2,
+        )
+      }
+    }
+  }
+
+  raw.sort((a, b) => a.score - b.score)
+  return raw.slice(0, 132).map(({ score: _score, ...car }) => car)
 }
 
-function Vehicle({ def, index }: { def: CarDef; index: number }) {
-  const ref = useRef<THREE.Group>(null)
-  const phase = useMemo(() => (hashString(`car-${index}`) % 628) / 100, [])
+function ParkedCars() {
+  const cars = useMemo(() => buildParkedCars(), [])
+  const count = cars.length
+  const bodyRef = useRef<THREE.InstancedMesh>(null)
+  const cabinRef = useRef<THREE.InstancedMesh>(null)
+  const roofRef = useRef<THREE.InstancedMesh>(null)
+  const wheelsRef = useRef<THREE.InstancedMesh>(null)
+  const glowRef = useRef<THREE.InstancedMesh>(null)
+  const headRef = useRef<THREE.InstancedMesh>(null)
+  const tailRef = useRef<THREE.InstancedMesh>(null)
 
-  useFrame(({ clock }) => {
-    const group = ref.current
-    if (!group) return
-    const t = clock.elapsedTime
-    const z = wrap(def.z0 + def.dir * def.speed * t, TRAFFIC_MIN_Z, TRAFFIC_SPAN)
-    group.position.z = z
-    group.position.y = 0.015 + Math.sin(t * 8.5 + phase) * 0.015
-    // softly materialise near the ends of the drivable stretch so the loop is less obvious
-    const edge = clamp(Math.min(z - TRAFFIC_MIN_Z, TRAFFIC_MAX_Z - z) / 5, 0, 1)
-    const s = edge * edge * (3 - 2 * edge)
-    group.scale.setScalar(0.0001 + s)
-  })
+  useLayoutEffect(() => {
+    const dummy = new THREE.Object3D()
+    const paint = new THREE.Color()
+    const glow = new THREE.Color()
+    const place = (
+      mesh: THREE.InstancedMesh | null,
+      idx: number,
+      car: ParkedCar,
+      ox: number,
+      oy: number,
+      oz: number,
+    ) => {
+      if (!mesh) return
+      const c = Math.cos(car.yaw)
+      const s = Math.sin(car.yaw)
+      dummy.position.set(car.x + c * ox + s * oz, oy, car.z - s * ox + c * oz)
+      dummy.rotation.set(0, car.yaw, 0)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      mesh.setMatrixAt(idx, dummy.matrix)
+    }
 
-  return (
-    <group ref={ref} position={[def.dir === -1 ? LANE_X : -LANE_X, 0, def.z0]} rotation={[0, def.dir === -1 ? 0 : Math.PI, 0]}>
-      {/* underglow pool */}
-      <mesh position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-        <planeGeometry args={[4.2, 7.4]} />
-        <meshBasicMaterial
-          map={getGlowTexture(def.underglow)}
-          transparent
-          opacity={0.46}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </mesh>
-      {/* wheels */}
-      {[
-        [-0.92, -1.38],
-        [0.92, -1.38],
-        [-0.92, 1.38],
-        [0.92, 1.38],
-      ].map(([wx, wz]) => (
-        <group key={`${wx}-${wz}`} position={[wx, 0.36, wz]} rotation={[0, 0, Math.PI / 2]}>
-          <mesh>
-            <cylinderGeometry args={[0.35, 0.35, 0.27, 16]} />
-            <meshStandardMaterial color="#07080f" roughness={0.7} metalness={0.3} />
-          </mesh>
-          <mesh position={[0, 0.14, 0]}>
-            <cylinderGeometry args={[0.19, 0.19, 0.03, 12]} />
-            <meshStandardMaterial color="#8e9bc2" roughness={0.3} metalness={0.85} />
-          </mesh>
-          <mesh position={[0, -0.14, 0]}>
-            <cylinderGeometry args={[0.19, 0.19, 0.03, 12]} />
-            <meshStandardMaterial color="#8e9bc2" roughness={0.3} metalness={0.85} />
-          </mesh>
-        </group>
-      ))}
-      {/* lower body */}
-      <RoundedBox args={[1.92, 0.56, 4.45]} radius={0.2} smoothness={4} position={[0, 0.64, 0]}>
-        <meshStandardMaterial color={def.paint} roughness={0.24} metalness={0.78} />
-      </RoundedBox>
-      {/* dark sill */}
-      <mesh position={[0, 0.38, 0]}>
-        <boxGeometry args={[1.94, 0.16, 4.0]} />
-        <meshStandardMaterial color="#070a13" roughness={0.5} metalness={0.6} />
-      </mesh>
-      {/* cabin */}
-      <RoundedBox args={[1.66, 0.54, 2.25]} radius={0.22} smoothness={4} position={[0, 1.1, 0.12]}>
-        <meshStandardMaterial color="#0b1a33" roughness={0.12} metalness={0.88} emissive="#0a1c36" emissiveIntensity={0.5} />
-      </RoundedBox>
-      {/* roof cap */}
-      <RoundedBox args={[1.42, 0.09, 1.72]} radius={0.04} smoothness={3} position={[0, 1.385, 0.16]}>
-        <meshStandardMaterial color={def.paint} roughness={0.25} metalness={0.8} />
-      </RoundedBox>
-      {/* side neon strips */}
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * 0.968, 0.64, 0]}>
-          <boxGeometry args={[0.025, 0.055, 3.2]} />
-          <meshBasicMaterial color={def.underglow} toneMapped={false} />
-        </mesh>
-      ))}
-      {/* headlights (front is -Z in local space) */}
-      {[-0.6, 0.6].map((x) => (
-        <mesh key={`h-${x}`} position={[x, 0.72, -2.23]}>
-          <boxGeometry args={[0.44, 0.11, 0.05]} />
-          <meshBasicMaterial color="#eefaff" toneMapped={false} />
-        </mesh>
-      ))}
-      <sprite position={[0, 0.7, -2.45]} scale={[3.0, 2.1, 1]}>
-        <spriteMaterial
-          map={getGlowTexture('#c9efff')}
-          blending={THREE.AdditiveBlending}
-          transparent
-          opacity={0.85}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </sprite>
-      <mesh position={[0, 0.02, -3.9]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-        <planeGeometry args={[5.2, 9.5]} />
-        <meshBasicMaterial
-          map={getGlowTexture('#bfe8ff')}
-          transparent
-          opacity={0.28}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </mesh>
-      {/* tail lights */}
-      {[-0.62, 0.62].map((x) => (
-        <mesh key={`t-${x}`} position={[x, 0.76, 2.23]}>
-          <boxGeometry args={[0.42, 0.1, 0.05]} />
-          <meshBasicMaterial color="#ff2d55" toneMapped={false} />
-        </mesh>
-      ))}
-      <sprite position={[0, 0.75, 2.4]} scale={[2.3, 1.5, 1]}>
-        <spriteMaterial
-          map={getGlowTexture('#ff2d55')}
-          blending={THREE.AdditiveBlending}
-          transparent
-          opacity={0.7}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </sprite>
-      <mesh position={[0, 0.54, 2.235]}>
-        <boxGeometry args={[1.1, 0.045, 0.04]} />
-        <meshBasicMaterial color={def.underglow} toneMapped={false} />
-      </mesh>
-    </group>
-  )
-}
+    cars.forEach((car, i) => {
+      paint.set(car.paint)
+      glow.set(car.glow)
+      place(bodyRef.current, i, car, 0, 0.63, 0)
+      place(cabinRef.current, i, car, 0, 1.12, 0.26)
+      place(roofRef.current, i, car, 0, 1.4, 0.3)
+      place(glowRef.current, i, car, 0, 0.365, 0)
+      ;[-1, 1].forEach((wx, wi) => {
+        ;[-1, 1].forEach((wz, wj) => {
+          place(wheelsRef.current, i * 4 + wi * 2 + wj, car, wx * 0.9, 0.3, wz * 1.34)
+        })
+      })
+      place(headRef.current, i * 2, car, -0.58, 0.73, -2.115)
+      place(headRef.current, i * 2 + 1, car, 0.58, 0.73, -2.115)
+      place(tailRef.current, i * 2, car, -0.6, 0.75, 2.115)
+      place(tailRef.current, i * 2 + 1, car, 0.6, 0.75, 2.115)
+      bodyRef.current?.setColorAt(i, paint)
+      roofRef.current?.setColorAt(i, paint)
+      glowRef.current?.setColorAt(i, glow)
+    })
 
-function Traffic() {
+    for (const mesh of [bodyRef.current, cabinRef.current, roofRef.current, wheelsRef.current, glowRef.current, headRef.current, tailRef.current]) {
+      if (!mesh) continue
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
+  }, [cars])
+
   return (
     <group>
-      {CARS.map((def, i) => (
-        <Vehicle key={i} def={def} index={i} />
-      ))}
+      <instancedMesh ref={bodyRef} args={[undefined, undefined, count]} frustumCulled={false}>
+        <boxGeometry args={[1.82, 0.62, 4.2]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.26} metalness={0.76} />
+      </instancedMesh>
+      <instancedMesh ref={cabinRef} args={[undefined, undefined, count]} frustumCulled={false}>
+        <boxGeometry args={[1.54, 0.5, 2.05]} />
+        <meshStandardMaterial color="#0b1a33" roughness={0.14} metalness={0.86} emissive="#081a34" emissiveIntensity={0.55} />
+      </instancedMesh>
+      <instancedMesh ref={roofRef} args={[undefined, undefined, count]} frustumCulled={false}>
+        <boxGeometry args={[1.34, 0.09, 1.55]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.26} metalness={0.76} />
+      </instancedMesh>
+      <instancedMesh ref={wheelsRef} args={[undefined, undefined, count * 4]} frustumCulled={false}>
+        <boxGeometry args={[0.28, 0.6, 0.68]} />
+        <meshStandardMaterial color="#06070d" roughness={0.72} metalness={0.3} />
+      </instancedMesh>
+      <instancedMesh ref={glowRef} args={[undefined, undefined, count]} frustumCulled={false}>
+        <boxGeometry args={[1.86, 0.055, 3.45]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={headRef} args={[undefined, undefined, count * 2]} frustumCulled={false}>
+        <boxGeometry args={[0.42, 0.1, 0.05]} />
+        <meshBasicMaterial color="#e6f6ff" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={tailRef} args={[undefined, undefined, count * 2]} frustumCulled={false}>
+        <boxGeometry args={[0.4, 0.09, 0.05]} />
+        <meshBasicMaterial color="#ff2d55" toneMapped={false} />
+      </instancedMesh>
     </group>
   )
 }
@@ -591,7 +596,7 @@ function PlazaDressing() {
     [rng],
   )
   return (
-    <group position={[0, SIDEWALK_Y, -82.2]}>
+    <group position={[0, SIDEWALK_Y, -94.6]}>
       {bollards.map((b) => (
         <group key={b.x} position={[b.x, 0, 0]}>
           <mesh position={[0, 0.42, 0]}>
@@ -630,7 +635,7 @@ export function Props({ devs }: { devs: Developer[] }) {
         <SkyBridge key={b.z} {...b} />
       ))}
       <VendingMachines />
-      <Traffic />
+      <ParkedCars />
       <PlazaDressing />
     </group>
   )

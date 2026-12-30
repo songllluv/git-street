@@ -432,7 +432,7 @@ function createNameAtlas(names: string[]): { texture: THREE.CanvasTexture; rows:
     const x = (i % cols) * tileW, y = Math.floor(i / cols) * tileH;
     ctx.fillStyle = '#080d1b'; ctx.fillRect(x, y, tileW, tileH);
     ctx.fillStyle = '#70c8ff'; ctx.fillRect(x, y, tileW, 2); ctx.fillRect(x, y + tileH - 2, tileW, 2);
-    const label = names[i].replace(/\\s+/g, ' ').trim() || 'UNKNOWN';
+    const label = names[i].replace(/\s+/g, ' ').trim() || 'UNKNOWN';
     let size = 17;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     while (size > 8) {

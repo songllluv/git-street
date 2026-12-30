@@ -408,7 +408,9 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
 
   const mesh = new THREE.InstancedMesh(geometry, material, count)
   mesh.name = `CityChunk:${chunk.key}`
-  mesh.frustumCulled = false
+  // The computed InstancedMesh sphere covers every instance in this chunk.
+  // Let Three.js skip the whole draw call when that sphere is outside the camera frustum.
+  mesh.frustumCulled = true
   mesh.matrixAutoUpdate = false
   mesh.visible = false
 

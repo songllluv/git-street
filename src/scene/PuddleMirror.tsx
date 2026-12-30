@@ -98,18 +98,21 @@ const FRAGMENT_SHADER = /* glsl */ `
     float city = 1.0 - smoothstep(1250.0, 1380.0, max(absX, abs(w.y)));
     float dA = abs(mod(w.x, PX) - PX * 0.5);
     float dS = abs(mod(w.y, PZ) - PZ * 0.5);
-    float avenue = (1.0 - smoothstep(GRID_HALF - 0.3, GRID_HALF, dA)) * city;
-    float street = (1.0 - smoothstep(GRID_HALF - 0.3, GRID_HALF, dS)) * city;
-    float mainRoad = (1.0 - smoothstep(MAIN_HALF - 0.3, MAIN_HALF, absX)) *
-      smoothstep(MAIN_NORTH - 0.1, MAIN_NORTH + 0.15, w.y) *
-      (1.0 - smoothstep(MAIN_SOUTH - 0.15, MAIN_SOUTH + 0.1, w.y));
+    // Feather the wet boundary slightly beyond the asphalt edge. This avoids
+    // the mirror looking like it has been cut with a hard stencil at curbs.
+    const float EDGE_FADE = 0.95;
+    float avenue = (1.0 - smoothstep(GRID_HALF - 0.12, GRID_HALF + EDGE_FADE, dA)) * city;
+    float street = (1.0 - smoothstep(GRID_HALF - 0.12, GRID_HALF + EDGE_FADE, dS)) * city;
+    float mainRoad = (1.0 - smoothstep(MAIN_HALF - 0.12, MAIN_HALF + EDGE_FADE, absX)) *
+      smoothstep(MAIN_NORTH - EDGE_FADE, MAIN_NORTH + 0.15, w.y) *
+      (1.0 - smoothstep(MAIN_SOUTH - 0.15, MAIN_SOUTH + EDGE_FADE, w.y));
 
     float col = floor(w.x / PX + 0.5);
     float row = floor(w.y / PZ + 0.5);
     float present = step(0.5, abs(col)) + step(4.5, abs(row));
     present = clamp(present, 0.0, 1.0);
-    float alley = (1.0 - smoothstep(ALLEY_HALF - 0.14, ALLEY_HALF, abs(w.x - col * PX))) *
-      (1.0 - smoothstep(BLOCK_D * 0.5 - 0.2, BLOCK_D * 0.5, abs(w.y - row * PZ))) * present;
+    float alley = (1.0 - smoothstep(ALLEY_HALF - 0.12, ALLEY_HALF + 0.45, abs(w.x - col * PX))) *
+      (1.0 - smoothstep(BLOCK_D * 0.5 - 0.2, BLOCK_D * 0.5 + EDGE_FADE, abs(w.y - row * PZ))) * present;
 
     // Glossy landmark forecourt between the last cross street and the tower.
     float plaza = (1.0 - smoothstep(11.5, 15.5, absX)) *
@@ -126,7 +129,16 @@ const FRAGMENT_SHADER = /* glsl */ `
     // ── Perlin height field, remapped to roughly [0, 1] ────────────────────
     vec2 q = world * uScale;
     float drift = uTime * 0.0012;
-    float height = fbm(q + vec2(drift, drift * 0.6)) * 0.86 + 0.5;
+
+    // Domain-warp the broad noise with a second field. This breaks up the
+    // rounded, oversized puddles into irregular, torn-looking shorelines.
+    vec2 warp = vec2(
+      fbm(q * 0.62 + vec2(17.1, 4.7)),
+      fbm(q * 0.62 + vec2(-8.3, 21.4))
+    );
+    vec2 puddleQ = q + warp * 1.75 + vec2(drift, drift * 0.6);
+    float height = fbm(puddleQ) * 1.08 + 0.5;
+    height += fbm(puddleQ * 2.7 + 31.7) * 0.16;
 
     // The crowned main boulevard sheds water; puddles gather toward its gutters.
     float mainMask = (1.0 - smoothstep(MAIN_HALF - 0.2, MAIN_HALF, abs(world.x))) *
@@ -184,9 +196,9 @@ const PUDDLE_SHADER = {
     tDiffuse: { value: null },
     textureMatrix: { value: null },
     uTime: { value: 0 },
-    uScale: { value: 0.125 },
-    uThreshold: { value: 0.555 },
-    uSoftness: { value: 0.03 },
+    uScale: { value: 0.17 },
+    uThreshold: { value: 0.59 },
+    uSoftness: { value: 0.018 },
     // Calm, low-amplitude ripple (was 0.0075 with fast scrolling noise).
     uRipple: { value: 0.0022 },
     uReflectivity: { value: 1 },

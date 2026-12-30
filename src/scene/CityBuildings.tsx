@@ -20,6 +20,7 @@ const VERTEX_SHADER = /* glsl */ `
   attribute vec4 aMisc;
   attribute vec3 aAccent;
   attribute float aLang;
+  attribute float aName;
 
   uniform vec3 uFocusPos; // x, z, radius
   uniform float uFocusMix;
@@ -38,6 +39,7 @@ const VERTEX_SHADER = /* glsl */ `
   varying float vSelf;
   varying float vHighlight;
   varying float vLang;
+  varying float vName;
 
   void main() {
     vec4 instPos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -57,6 +59,7 @@ const VERTEX_SHADER = /* glsl */ `
     vMisc = aMisc;
     vAccent = aAccent;
     vLang = aLang;
+    vName = aName;
     vFogDepth = -mvPos.z;
 
     if (abs(normal.y) > 0.5) {
@@ -90,6 +93,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uFogDensity;
   uniform sampler2D uSignAtlas;
   uniform float uSignRows;
+  uniform sampler2D uNameAtlas;
+  uniform float uNameRows;
 
   const float ATLAS_COLS = ${ATLAS_COLS.toFixed(1)};
   const float SIGN_ASPECT = ${SIGN_ASPECT.toFixed(1)};
@@ -106,6 +111,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying float vSelf;
   varying float vHighlight;
   varying float vLang;
+  varying float vName;
 
   float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -289,12 +295,34 @@ const FRAGMENT_SHADER = /* glsl */ `
         col = mix(col * 0.75 + shopGlow, col, smoothstep(3.9, 4.0, uv.y));
       }
 
-      // ── primary_language plaque (atlas tile = langIdx + 1, 0 = generic) ──
+      // Developer identity is the primary sign; language remains a smaller secondary plaque.
       {
-        float signH = 1.5;
+        float signH = 1.05;
+        float signW = min(faceW - 0.5, signH * 4.0);
+        float sx = (uv.x - (faceW - signW) * 0.5) / signW;
+        float sy = (uv.y - 4.02) / signH;
+        float sxw = fwidth(sx);
+        float syw = fwidth(sy);
+        float boardMask = windowBand(sx, 0.0, 1.0, sxw) * windowBand(sy, 0.0, 1.0, syw);
+        float frameMask = windowBand(sx, -0.045, 1.045, sxw) * windowBand(sy, -0.07, 1.07, syw);
+        if (frameMask > 0.001) {
+          float tile = max(floor(vName + 0.5), 0.0);
+          float colI = mod(tile, 16.0);
+          float rowI = floor(tile / 16.0);
+          float vTop = 1.0 - rowI / uNameRows;
+          float vBot = 1.0 - (rowI + 1.0) / uNameRows;
+          vec2 uvName = vec2(mix(colI / 16.0, (colI + 1.0) / 16.0, clamp(sx, 0.0, 1.0)), mix(vBot, vTop, clamp(sy, 0.0, 1.0)));
+          vec3 namePlaque = texture2D(uNameAtlas, uvName).rgb;
+          col = mix(col, vec3(0.008, 0.010, 0.020), frameMask * (1.0 - boardMask) * 0.94);
+          col = mix(col, namePlaque, boardMask);
+        }
+      }
+
+      {
+        float signH = 0.48;
         float signW = min(faceW - 0.5, signH * SIGN_ASPECT);
         float sx = (uv.x - (faceW - signW) * 0.5) / signW;
-        float sy = (uv.y - 4.08) / signH;
+        float sy = (uv.y - 5.12) / signH;
         float sxw = fwidth(sx);
         float syw = fwidth(sy);
         float boardMask = windowBand(sx, 0.0, 1.0, sxw) * windowBand(sy, 0.0, 1.0, syw);
@@ -303,17 +331,12 @@ const FRAGMENT_SHADER = /* glsl */ `
           float tile = max(floor(vLang + 0.5), 0.0);
           float colI = mod(tile, ATLAS_COLS);
           float rowI = floor(tile / ATLAS_COLS);
-          float u0 = colI / ATLAS_COLS;
-          float u1 = (colI + 1.0) / ATLAS_COLS;
           float vTop = 1.0 - rowI / uSignRows;
           float vBot = 1.0 - (rowI + 1.0) / uSignRows;
-          vec2 signUv = vec2(
-            mix(u0, u1, clamp(sx, 0.0, 1.0)),
-            mix(vBot, vTop, clamp(sy, 0.0, 1.0))
-          );
-          vec3 plaque = texture2D(uSignAtlas, signUv).rgb;
+          vec2 uvSign = vec2(mix(colI / ATLAS_COLS, (colI + 1.0) / ATLAS_COLS, clamp(sx, 0.0, 1.0)), mix(vBot, vTop, clamp(sy, 0.0, 1.0)));
+          vec3 languagePlaque = texture2D(uSignAtlas, uvSign).rgb;
           col = mix(col, vec3(0.010, 0.012, 0.026), frameMask * (1.0 - boardMask) * 0.92);
-          col = mix(col, plaque, boardMask);
+          col = mix(col, languagePlaque, boardMask);
         }
       }
 
@@ -381,6 +404,8 @@ function createCityMaterial(): THREE.ShaderMaterial {
       uFogDensity: { value: SCENE_FOG_DENSITY },
       uSignAtlas: { value: null },
       uSignRows: { value: 1 },
+      uNameAtlas: { value: null },
+      uNameRows: { value: 1 },
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
@@ -395,6 +420,37 @@ function createBaseGeometry(): THREE.BoxGeometry {
   return geometry
 }
 
+function createNameAtlas(names: string[]): { texture: THREE.CanvasTexture; rows: number } {
+  const cols = 16, tileW = 128, tileH = 32;
+  const rows = Math.max(1, Math.ceil(names.length / cols));
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * tileW;
+  canvas.height = rows * tileH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable for developer name atlas');
+  for (let i = 0; i < names.length; i += 1) {
+    const x = (i % cols) * tileW, y = Math.floor(i / cols) * tileH;
+    ctx.fillStyle = '#080d1b'; ctx.fillRect(x, y, tileW, tileH);
+    ctx.fillStyle = '#70c8ff'; ctx.fillRect(x, y, tileW, 2); ctx.fillRect(x, y + tileH - 2, tileW, 2);
+    const label = names[i].replace(/\\s+/g, ' ').trim() || 'UNKNOWN';
+    let size = 17;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    while (size > 8) {
+      ctx.font = `700 ${size}px "Space Grotesk", "Segoe UI", sans-serif`;
+      if (ctx.measureText(label).width <= tileW - 10) break;
+      size -= 1;
+    }
+    ctx.font = `700 ${size}px "Space Grotesk", "Segoe UI", sans-serif`;
+    ctx.fillStyle = '#f2f5ff'; ctx.shadowColor = '#70c8ff'; ctx.shadowBlur = 4;
+    ctx.fillText(label, x + tileW / 2, y + tileH / 2, tileW - 10); ctx.shadowBlur = 0;
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.name = 'DeveloperNameChunkAtlas'; texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4; texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter; texture.generateMipmaps = true; texture.needsUpdate = true;
+  return { texture, rows };
+}
+
 function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.InstancedMesh {
   const { city, baseGeometry, material } = runtime
   const count = chunk.indices.length
@@ -403,6 +459,7 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
   const misc = new Float32Array(count * 4)
   const accent = new Float32Array(count * 3)
   const lang = new Float32Array(count)
+  const name = new Float32Array(count)
   for (let i = 0; i < count; i += 1) {
     const g = chunk.indices[i]
     misc[i * 4] = (city.seed[g] % 1_048_573) / 1_048_573
@@ -414,12 +471,23 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
     accent[i * 3 + 2] = city.accentRGB[g * 3 + 2]
     // Tile 0 is the generic plaque; language langIdx uses tile langIdx + 1.
     lang[i] = city.langIdx[g] + 1
+    name[i] = i
   }
   geometry.setAttribute('aMisc', new THREE.InstancedBufferAttribute(misc, 4))
   geometry.setAttribute('aAccent', new THREE.InstancedBufferAttribute(accent, 3))
   geometry.setAttribute('aLang', new THREE.InstancedBufferAttribute(lang, 1))
+  geometry.setAttribute('aName', new THREE.InstancedBufferAttribute(name, 1))
 
-  const mesh = new THREE.InstancedMesh(geometry, material, count)
+  const chunkMaterial = material.clone()
+  for (const key of ['uFocusPos', 'uFocusMix', 'uHoverPos', 'uHoverMix', 'uFogColor', 'uFogDensity', 'uSignAtlas', 'uSignRows']) {
+    chunkMaterial.uniforms[key] = material.uniforms[key]
+  }
+  const names = chunk.indices.map((g) => city.name[g]?.trim() || `@${city.login[g]}`)
+  const nameAtlas = createNameAtlas(names)
+  chunkMaterial.uniforms.uNameAtlas.value = nameAtlas.texture
+  chunkMaterial.uniforms.uNameRows.value = nameAtlas.rows
+
+  const mesh = new THREE.InstancedMesh(geometry, chunkMaterial, count)
   mesh.name = `CityChunk:${chunk.key}`
   // The computed InstancedMesh sphere covers every instance in this chunk.
   // Let Three.js skip the whole draw call when that sphere is outside the camera frustum.
@@ -445,6 +513,9 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
 function disposeChunkMesh(runtime: CityRuntime, mesh: THREE.InstancedMesh): void {
   runtime.group.remove(mesh)
   mesh.geometry.dispose()
+  const chunkMaterial = mesh.material as THREE.ShaderMaterial
+  chunkMaterial.uniforms.uNameAtlas.value?.dispose?.()
+  chunkMaterial.dispose()
   mesh.dispose()
   runtime.built.delete(mesh.name.slice('CityChunk:'.length))
 }
@@ -623,6 +694,9 @@ export function CityBuildings() {
       for (const mesh of Array.from(runtime.built.values())) {
         group.remove(mesh)
         mesh.geometry.dispose()
+        const chunkMaterial = mesh.material as THREE.ShaderMaterial
+        chunkMaterial.uniforms.uNameAtlas.value?.dispose?.()
+        chunkMaterial.dispose()
         mesh.dispose()
       }
       runtime.built.clear()

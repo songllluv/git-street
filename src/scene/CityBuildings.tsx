@@ -63,9 +63,11 @@ const VERTEX_SHADER = /* glsl */ `
       // roof: metres along x (z for the second coordinate)
       vUvM = vec2((position.x + 0.5) * scale.x, (position.z + 0.5) * scale.z);
     } else {
+      // Keep facade text readable from outside on all four sides.
+      // Opposite faces have opposite screen-right directions in local space.
       float across = abs(normal.x) > 0.5
-        ? (position.z + 0.5) * scale.z
-        : (position.x + 0.5) * scale.x;
+        ? (normal.x > 0.0 ? 0.5 - position.z : position.z + 0.5) * scale.z
+        : (normal.z > 0.0 ? position.x + 0.5 : 0.5 - position.x) * scale.x;
       vUvM = vec2(across, position.y * scale.y);
     }
 

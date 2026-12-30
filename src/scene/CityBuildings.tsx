@@ -482,7 +482,7 @@ function buildChunkMesh(runtime: CityRuntime, chunk: CityChunk): THREE.Instanced
   for (const key of ['uFocusPos', 'uFocusMix', 'uHoverPos', 'uHoverMix', 'uFogColor', 'uFogDensity', 'uSignAtlas', 'uSignRows']) {
     chunkMaterial.uniforms[key] = material.uniforms[key]
   }
-  const names = chunk.indices.map((g) => city.name[g]?.trim() || `@${city.login[g]}`)
+  const names = Array.from(chunk.indices, (g) => city.name[g]?.trim() || `@${city.login[g]}`)
   const nameAtlas = createNameAtlas(names)
   chunkMaterial.uniforms.uNameAtlas.value = nameAtlas.texture
   chunkMaterial.uniforms.uNameRows.value = nameAtlas.rows

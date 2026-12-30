@@ -150,12 +150,20 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec2 edgeDist = min(ruv, vSize.xz - ruv);
       float edge = min(edgeDist.x, edgeDist.y);
 
+      // Filter procedural roof grain as its cells become sub-pixel.
+      // Without this, floor()/hash() boundaries shimmer while the camera moves.
+      float roofFootprint = max(fwidth(ruv.x * 0.85), fwidth(ruv.y * 0.85));
+      float roofDetail = 1.0 - smoothstep(0.28, 0.85, roofFootprint);
       float roofGrain = hash12(floor(ruv * 0.85) + vec2(seed * 41.0, seed * 17.0));
-      col = vec3(0.014, 0.018, 0.038) * (0.7 + 0.6 * roofGrain);
+      float filteredGrain = mix(0.5, roofGrain, roofDetail);
+      col = vec3(0.014, 0.018, 0.038) * (0.7 + 0.6 * filteredGrain);
 
-      // faint parapet seams
-      vec2 seam = abs(fract(ruv * 0.32) - 0.5);
-      col += vec3(0.018, 0.022, 0.048) * smoothstep(0.46, 0.5, max(seam.x, seam.y));
+      // Fade fine parapet seams before they collapse below a pixel.
+      vec2 seamUv = ruv * 0.32;
+      vec2 seam = abs(fract(seamUv) - 0.5);
+      float seamFootprint = max(fwidth(seamUv.x), fwidth(seamUv.y));
+      float seamLine = 1.0 - smoothstep(0.5 - seamFootprint, 0.5 + seamFootprint, max(seam.x, seam.y));
+      col += vec3(0.018, 0.022, 0.048) * seamLine * (1.0 - smoothstep(0.35, 0.9, seamFootprint));
 
       // always a thin accent trim around the parapet
       float trim = 1.0 - smoothstep(0.16, 0.4, edge);
@@ -218,7 +226,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec2 cf = fract(g);
       vec2 fwRaw = fwidth(g);
       vec2 fw = min(fwRaw, vec2(0.45));
-      float lod = smoothstep(0.22, 0.62, max(fwRaw.x, fwRaw.y));
+      // Crossfade the per-window pattern to a stable facade average before
+      // individual window cells become smaller than a screen pixel.
+      float windowFootprint = max(fwRaw.x, fwRaw.y);
+      float lod = smoothstep(0.18, 0.72, windowFootprint);
 
       float cover = windowBand(cf.x, mx0, mx1, fw.x) * windowBand(cf.y, my0, my1, fw.y);
       float winAvg = (mx1 - mx0) * (my1 - my0);

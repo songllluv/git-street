@@ -3,106 +3,18 @@ import { Line, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import type { Developer } from '../types'
 import { hashString, lerp, mulberry32 } from '../lib/random'
-import {
-  GRID_ROAD_HALF,
-  avenueCenter,
-  avenueDist,
-  streetCenter,
-  streetDist,
-} from '../data/roads'
+import { SIDEWALK_Y } from '../data/lamps'
+import { PARKED_CARS, type ParkedCar } from '../data/parking'
+import { FRONT_X } from '../data/snapshot'
 import { formatInt } from '../lib/format'
 import { useStreet } from '../lib/store'
+import { PassageLamps } from './PassageLamps'
 import {
   getGlowTexture,
   makeBannerTexture,
   makeVendingTextures,
   type VendingTextures,
 } from './textures'
-
-const SIDEWALK_Y = 0.23
-const LAMP_Z = [80, 52, 24, -4, -32, -60, -80]
-const LAMP_COLOR = '#ffbf6e'
-const POLE_X = 7.75
-const LAMP_HEAD_X = 5.9
-const LAMP_HEIGHT = 6.3
-
-// ── street lamps ────────────────────────────────────────────────────────────
-
-function StreetLamp({ side, z }: { side: -1 | 1; z: number }) {
-  const cx = side * LAMP_HEAD_X
-  return (
-    <group>
-      {/* pole */}
-      <mesh position={[side * POLE_X, SIDEWALK_Y + 3.05, z]}>
-        <cylinderGeometry args={[0.07, 0.115, 6.1, 8]} />
-        <meshStandardMaterial color="#161c30" roughness={0.38} metalness={0.75} />
-      </mesh>
-      {/* base collar */}
-      <mesh position={[side * POLE_X, SIDEWALK_Y + 0.16, z]}>
-        <cylinderGeometry args={[0.18, 0.22, 0.32, 10]} />
-        <meshStandardMaterial color="#222b45" roughness={0.4} metalness={0.7} />
-      </mesh>
-      {/* small neon band on the pole */}
-      <mesh position={[side * POLE_X, 3.1, z]}>
-        <cylinderGeometry args={[0.088, 0.088, 0.09, 8]} />
-        <meshBasicMaterial color="#2ee6ff" toneMapped={false} />
-      </mesh>
-      {/* straight arm reaching over the road */}
-      <mesh position={[side * 6.82, LAMP_HEIGHT + 0.08, z]}>
-        <boxGeometry args={[1.86, 0.085, 0.09]} />
-        <meshStandardMaterial color="#1b2238" roughness={0.4} metalness={0.72} />
-      </mesh>
-      {/* diagonal brace */}
-      <mesh position={[side * 7.18, LAMP_HEIGHT - 0.36, z]} rotation={[0, 0, side * -0.78]}>
-        <boxGeometry args={[1.15, 0.055, 0.055]} />
-        <meshStandardMaterial color="#1b2238" roughness={0.4} metalness={0.72} />
-      </mesh>
-      {/* lamp housing */}
-      <mesh position={[cx, LAMP_HEIGHT + 0.02, z]}>
-        <boxGeometry args={[1.0, 0.15, 0.36]} />
-        <meshStandardMaterial color="#141a2c" roughness={0.38} metalness={0.72} />
-      </mesh>
-      {/* glowing underside */}
-      <mesh position={[cx, LAMP_HEIGHT - 0.065, z]} rotation={[Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[0.84, 0.24]} />
-        <meshBasicMaterial color="#ffe3b2" toneMapped={false} side={THREE.DoubleSide} />
-      </mesh>
-      {/* halo */}
-      <sprite position={[cx, LAMP_HEIGHT - 0.1, z]} scale={[4.4, 3.3, 1]}>
-        <spriteMaterial
-          map={getGlowTexture(LAMP_COLOR)}
-          blending={THREE.AdditiveBlending}
-          transparent
-          opacity={0.58}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </sprite>
-      {/* light pool on the wet asphalt */}
-      <mesh position={[side * 4.9, 0.026, z]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={2}>
-        <planeGeometry args={[6.4, 10.5]} />
-        <meshBasicMaterial
-          map={getGlowTexture(LAMP_COLOR)}
-          transparent
-          opacity={0.16}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-          toneMapped={false}
-        />
-      </mesh>
-    </group>
-  )
-}
-
-function StreetLamps() {
-  return (
-    <group>
-      {LAMP_Z.flatMap((z) =>
-        ([-1, 1] as const).map((side) => <StreetLamp key={`${side}-${z}`} side={side} z={z} />),
-      )}
-    </group>
-  )
-}
 
 // ── catenary cables + festoon bulbs ─────────────────────────────────────────
 
@@ -115,17 +27,21 @@ interface CableSpec {
   colors: string[]
 }
 
+// Every cable, banner and bridge is attached at a hero pair centre (SLOT_Z in
+// snapshot.ts) so its ends land on real facades rather than hanging over a
+// cross street. Slot centres: 73.8, 89.4, 48.6, 33.0, 7.8, -7.8, -33.0, -48.6.
+const CABLE_END_X = FRONT_X + 0.05
 const CABLES: CableSpec[] = [
-  { z: 58.7, yLeft: 15.2, yRight: 17.6, sag: 1.7, bulbs: [0.28, 0.5, 0.72], colors: ['#ff5fae', '#5fe6ff', '#ffd86b'] },
-  { z: 39.6, yLeft: 19.0, yRight: 16.4, sag: 2.1, bulbs: [0.35, 0.62], colors: ['#c8ff3d', '#ff8b3d'] },
-  { z: -17.2, yLeft: 17.2, yRight: 19.4, sag: 1.6, bulbs: [0.25, 0.5, 0.75], colors: ['#5fe6ff', '#ffd86b', '#ff5fae'] },
-  { z: -26.4, yLeft: 21.0, yRight: 18.2, sag: 2.2, bulbs: [0.3, 0.55, 0.7], colors: ['#ffd86b', '#ff5fae', '#5fe6ff'] },
-  { z: -48.0, yLeft: 16.8, yRight: 19.2, sag: 1.5, bulbs: [0.4, 0.6], colors: ['#8dffb5', '#b388ff'] },
-  { z: -73.5, yLeft: 17.8, yRight: 17.8, sag: 1.8, bulbs: [0.26, 0.5, 0.74], colors: ['#ff5fae', '#c8ff3d', '#5fe6ff'] },
+  { z: 73.8, yLeft: 15.6, yRight: 18.0, sag: 2.55, bulbs: [0.28, 0.5, 0.72], colors: ['#ff5fae', '#5fe6ff', '#ffd86b'] },
+  { z: 48.6, yLeft: 19.4, yRight: 16.8, sag: 3.15, bulbs: [0.35, 0.62], colors: ['#c8ff3d', '#ff8b3d'] },
+  { z: 33.0, yLeft: 17.6, yRight: 19.8, sag: 2.4, bulbs: [0.25, 0.5, 0.75], colors: ['#5fe6ff', '#ffd86b', '#ff5fae'] },
+  { z: -7.8, yLeft: 21.4, yRight: 18.6, sag: 3.3, bulbs: [0.3, 0.55, 0.7], colors: ['#ffd86b', '#ff5fae', '#5fe6ff'] },
+  { z: -33.0, yLeft: 17.2, yRight: 19.6, sag: 2.25, bulbs: [0.4, 0.6], colors: ['#8dffb5', '#b388ff'] },
+  { z: -48.6, yLeft: 18.2, yRight: 18.2, sag: 2.7, bulbs: [0.26, 0.5, 0.74], colors: ['#ff5fae', '#c8ff3d', '#5fe6ff'] },
 ]
 
 function cablePoint(spec: CableSpec, t: number): [number, number, number] {
-  const x = lerp(-13.05, 13.05, t)
+  const x = lerp(-CABLE_END_X, CABLE_END_X, t)
   const y = lerp(spec.yLeft, spec.yRight, t) - spec.sag * 4 * t * (1 - t)
   return [x, y, spec.z]
 }
@@ -192,24 +108,27 @@ function Banner({
   title,
   subtitle,
   accent,
+  masts = false,
 }: {
   z: number
   y: number
   title: string
   subtitle: string
   accent: string
+  /** Free-standing gantry poles for banners over the open plaza approach. */
+  masts?: boolean
 }) {
   const texture = useMemo(() => makeBannerTexture(title, subtitle, accent, 12), [title, subtitle, accent])
   useEffect(() => () => texture.dispose(), [texture])
 
-  const W = 9.4
-  const H = 2.35
+  const W = 9.4 * 1.35
+  const H = 2.35 * 1.35
   const wireY = y + H / 2 + 0.55
   const wire = useMemo(() => {
     const pts: Array<[number, number, number]> = []
     for (let i = 0; i <= 12; i += 1) {
       const t = i / 12
-      pts.push([lerp(-13, 13, t), wireY - 0.5 * 4 * t * (1 - t), z])
+      pts.push([lerp(-FRONT_X, FRONT_X, t), wireY - 0.75 * 4 * t * (1 - t), z])
     }
     return pts
   }, [wireY, z])
@@ -217,6 +136,19 @@ function Banner({
   return (
     <group>
       <Line points={wire} color="#060812" lineWidth={1.4} transparent opacity={0.9} />
+      {masts &&
+        [-(FRONT_X - 0.1), FRONT_X - 0.1].map((x) => (
+          <group key={x}>
+            <mesh position={[x, (wireY + 0.25) / 2, z]}>
+              <cylinderGeometry args={[0.14, 0.2, wireY + 0.25, 8]} />
+              <meshStandardMaterial color="#0b1020" roughness={0.45} metalness={0.65} />
+            </mesh>
+            <mesh position={[x, wireY + 0.32, z]}>
+              <sphereGeometry args={[0.16, 10, 8]} />
+              <meshBasicMaterial color={accent} toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
       {[-W * 0.36, W * 0.36].map((x) => (
         <mesh key={x} position={[x, (wireY + y + H / 2) / 2, z]}>
           <cylinderGeometry args={[0.025, 0.025, wireY - (y + H / 2) + 0.1, 5]} />
@@ -253,15 +185,15 @@ function Banners() {
   const total = useStreet((s) => s.city?.total ?? s.devs.length)
   return (
     <group>
-      <Banner z={45.2} y={14.2} title="OPEN SOURCE" subtitle="BUILD IN PUBLIC // SHIP AFTER DARK" accent="#c8ff3d" />
+      <Banner z={89.4} y={15.2} title="OPEN SOURCE" subtitle="BUILD IN PUBLIC // SHIP AFTER DARK" accent="#c8ff3d" />
       <Banner
-        z={-12.8}
-        y={15.0}
+        z={7.8}
+        y={14.6}
         title="COMMIT · PUSH · REPEAT"
         subtitle={`${formatInt(total)} DEVELOPERS // ONE STREET`}
         accent="#2ee6ff"
       />
-      <Banner z={-68.5} y={15.4} title="WELCOME TO GIT CITY" subtitle="END OF THE STREET // 总店" accent="#ff2e88" />
+      <Banner z={-81.6} y={16.2} title="WELCOME TO GIT CITY" subtitle="END OF THE STREET // 总店" accent="#ff2e88" masts />
     </group>
   )
 }
@@ -269,20 +201,21 @@ function Banners() {
 // ── sky bridges ─────────────────────────────────────────────────────────────
 
 const BRIDGES = [
-  { z: 30.8, y: 24.4, accent: '#2ee6ff', secondary: '#ffd27a' },
-  { z: -6.4, y: 26.8, accent: '#ff2e88', secondary: '#8fd9ff' },
+  { z: 48.6, y: 24.4, accent: '#2ee6ff', secondary: '#ffd27a' },
+  { z: 7.8, y: 26.8, accent: '#ff2e88', secondary: '#8fd9ff' },
 ]
 
 function SkyBridge({ z, y, accent, secondary }: (typeof BRIDGES)[number]) {
-  const W = 26.3
+  // Spans facade to facade across the widened boulevard.
+  const W = FRONT_X * 2 + 0.3
   const H = 2.25
   const D = 2.5
-  const segments = 12
+  const segments = 18
   const windows = Array.from({ length: segments }, (_, i) => ({
     x: -W / 2 + 1.35 + i * ((W - 2.7) / (segments - 1)),
     lit: i % 3 !== 1,
     color: i % 3 === 0 ? accent : i % 3 === 2 ? secondary : '#dfeaff',
-    w: 1.35,
+    w: 1.4,
   }))
 
   return (
@@ -341,10 +274,10 @@ function SkyBridge({ z, y, accent, secondary }: (typeof BRIDGES)[number]) {
 // ── vending machines ────────────────────────────────────────────────────────
 
 const VENDING_SPOTS = [
-  { side: -1 as const, z: 58.7, variant: 0 },
-  { side: 1 as const, z: 39.6, variant: 1 },
-  { side: -1 as const, z: -17.2, variant: 2 },
-  { side: 1 as const, z: -44.6, variant: 0 },
+  { side: -1 as const, z: 74.2, variant: 0 },
+  { side: 1 as const, z: 49.0, variant: 1 },
+  { side: -1 as const, z: -32.6, variant: 2 },
+  { side: 1 as const, z: -48.2, variant: 0 },
 ]
 
 function VendingMachine({
@@ -365,7 +298,8 @@ function VendingMachine({
     [textures],
   )
   const yaw = side === -1 ? Math.PI / 2 : -Math.PI / 2
-  const x = side * 12.15
+  // Backed against the hero facades, clear of the 21 m carriageway.
+  const x = side * (FRONT_X - 0.85)
 
   return (
     <group position={[x, SIDEWALK_Y, z]} rotation={[0, yaw, 0]}>
@@ -415,81 +349,11 @@ function VendingMachines() {
 }
 
 // ── parked cars (static neon street dressing, no moving traffic) ────────────
-
-interface ParkedCar {
-  x: number
-  z: number
-  yaw: number
-  paint: string
-  glow: string
-}
-
-const CAR_PAINTS = ['#2ee6ff', '#ff3d8f', '#dfe8ff', '#ffb347', '#c8ff3d', '#39a7ff', '#b388ff', '#ff5d5d', '#8a94b8', '#f2f4ff', '#56d6b0', '#ff8a5c']
-const CAR_GLOWS = ['#2ee6ff', '#ff2e88', '#c8ff3d', '#7fd4ff', '#ffb347', '#b388ff']
-
-function buildParkedCars(): ParkedCar[] {
-  const rng = mulberry32(hashString('git-street-parked-cars-v2'))
-  const raw: Array<ParkedCar & { score: number }> = []
-  const push = (x: number, z: number, yaw: number) => {
-    raw.push({
-      x,
-      z,
-      yaw,
-      paint: CAR_PAINTS[Math.floor(rng() * CAR_PAINTS.length)],
-      glow: CAR_GLOWS[Math.floor(rng() * CAR_GLOWS.length)],
-      score: Math.hypot(x, z + 10) + rng() * 90,
-    })
-  }
-
-  // Main boulevard: parallel parking along both curbs, clear of junctions and the arch.
-  for (const side of [-1, 1] as const) {
-    for (let z = -78; z <= 126; z += 5.4) {
-      if (streetDist(z) < GRID_ROAD_HALF + 3.4) continue
-      if (Math.abs(z - 86) < 5.5) continue
-      if (rng() > 0.42) continue
-      push(side * 5.72 + (rng() - 0.5) * 0.12, z + (rng() - 0.5) * 0.8, side > 0 ? 0 : Math.PI)
-    }
-  }
-
-  // N-S avenues: curb parking either side, strictly in the block stretches.
-  for (let c = -6; c <= 5; c += 1) {
-    const ax = avenueCenter(c)
-    for (const side of [-1, 1] as const) {
-      for (let z = -260; z <= 280; z += 9.4) {
-        if (streetDist(z) < GRID_ROAD_HALF + 3.3) continue
-        if (rng() > 0.2) continue
-        push(
-          ax + side * 2.36 + (rng() - 0.5) * 0.1,
-          z + (rng() - 0.5) * 2.0,
-          side > 0 ? 0 : Math.PI,
-        )
-      }
-    }
-  }
-
-  // E-W cross streets: parking along both curbs between avenues (and away from the main street).
-  for (let r = -7; r <= 7; r += 1) {
-    const sz = streetCenter(r)
-    for (const side of [-1, 1] as const) {
-      for (let x = -330; x <= 330; x += 10.6) {
-        if (Math.abs(x) < 12) continue
-        if (avenueDist(x) < GRID_ROAD_HALF + 3.3) continue
-        if (rng() > 0.17) continue
-        push(
-          x + (rng() - 0.5) * 2.0,
-          sz + side * 2.36 + (rng() - 0.5) * 0.1,
-          side < 0 ? -Math.PI / 2 : Math.PI / 2,
-        )
-      }
-    }
-  }
-
-  raw.sort((a, b) => a.score - b.score)
-  return raw.slice(0, 132).map(({ score: _score, ...car }) => car)
-}
+// Layout + collision footprints live in src/data/parking.ts so the renderer,
+// walk collision and QA all share the exact same deterministic car list.
 
 function ParkedCars() {
-  const cars = useMemo(() => buildParkedCars(), [])
+  const cars: readonly ParkedCar[] = PARKED_CARS
   const count = cars.length
   const bodyRef = useRef<THREE.InstancedMesh>(null)
   const cabinRef = useRef<THREE.InstancedMesh>(null)
@@ -589,14 +453,15 @@ function PlazaDressing() {
   const rng = useMemo(() => mulberry32(hashString('git-street-plaza')), [])
   const bollards = useMemo(
     () =>
-      [-6.55, -2.5, -1.1, 1.1, 2.5, 6.55].map((x) => ({
+      [-9.8, -3.75, -1.65, 1.65, 3.75, 9.8].map((x) => ({
         x,
         color: rng() < 0.5 ? '#c8ff3d' : '#ff2e88',
       })),
     [rng],
   )
+  // 3.6 m in front of the landmark's south face (LANDMARK_FRONT_Z = -116).
   return (
-    <group position={[0, SIDEWALK_Y, -94.6]}>
+    <group position={[0, SIDEWALK_Y, -112.4]}>
       {bollards.map((b) => (
         <group key={b.x} position={[b.x, 0, 0]}>
           <mesh position={[0, 0.42, 0]}>
@@ -628,7 +493,7 @@ export function Props({ devs }: { devs: Developer[] }) {
   void devs
   return (
     <group>
-      <StreetLamps />
+      <PassageLamps />
       <Cables />
       <Banners />
       {BRIDGES.map((b) => (

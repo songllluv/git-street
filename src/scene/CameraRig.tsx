@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStreet } from '../lib/store'
-import { walkInput } from '../lib/controls'
+import { lockRequest, walkInput } from '../lib/controls'
 import {
   ARCH_Z,
   EYE_HEIGHT,
@@ -43,15 +43,15 @@ function buildTourStops(devs: Developer[], totalBuildings: number): TourStop[] {
 
   stops.push({
     caption: `夜街入口 — 穿过霓虹门廊，${formatInt(totalBuildings)} 栋霓虹楼宇沿横平竖直的曼哈顿路网与北侧天际线铺开。`,
-    pos: [0, 13.2, ARCH_Z + 27],
-    look: [0, 13, -36],
+    pos: [0, 14.2, ARCH_Z + 27],
+    look: [0, 12.5, -42],
     duration: 9,
   })
 
   if (karpathy) {
     stops.push({
       caption: `@karpathy — ${formatInt(karpathy.stars)} 颗星，西侧第一栋，${karpathy.language} 的黄色灯牌。`,
-      pos: [-1.15, 8.7, karpathy.z + 19.5],
+      pos: [-1.5, 9.6, karpathy.z + 22],
       look: [karpathy.x + karpathy.side * 4.6, clampHeight(karpathy), karpathy.z],
       duration: 10,
     })
@@ -60,7 +60,7 @@ function buildTourStops(devs: Developer[], totalBuildings: number): TourStop[] {
   if (torvalds) {
     stops.push({
       caption: `@torvalds — 东侧第一栋，${torvalds.language} 语言，${formatInt(torvalds.stars)} 颗星与 ${formatInt(torvalds.activeDays)} 个活跃日。`,
-      pos: [1.15, 8.7, torvalds.z + 19.5],
+      pos: [1.5, 9.6, torvalds.z + 22],
       look: [torvalds.x + torvalds.side * 4.6, clampHeight(torvalds), torvalds.z],
       duration: 10,
     })
@@ -68,23 +68,25 @@ function buildTourStops(devs: Developer[], totalBuildings: number): TourStop[] {
 
   stops.push({
     caption: '街心 — 主语言灯牌、天桥与路边停靠的霓虹车影，把整条街拉成一条纵深的光带。',
-    pos: [1.5, 5.8, 27],
-    look: [-6.8, 10.6, -12],
+    pos: [2.0, 6.6, 40],
+    look: [-10.0, 11.5, -20],
     duration: 9,
   })
 
   stops.push({
-    caption: '十字路口 — 东西向横街穿过主街，沿大道向两侧走就能进入整座方格夜城与楼间小巷。',
-    pos: [33.5, 7.6, 38.5],
-    look: [-6, 5.2, 19],
+    caption: '十字路口 — 大道与横街在方格路网里交汇，沿任何一条路走下去都能进入整座夜城与楼间小巷。',
+    // Hover over the avenue × cross-street junction (x=37.2, z=20.4) and look
+    // west down the cross-street canyon toward the main boulevard.
+    pos: [36.3, 8.6, 20.4],
+    look: [-16.0, 6.4, 20.4],
     duration: 10,
   })
 
   if (landmark) {
     stops.push({
       caption: `@${landmark.login} — 街尾的 Git City 总店，由作者 Samuel Rizzon 收束整条夜街。`,
-      pos: [0, 10.4, LANDMARK_FRONT_Z + 30],
-      look: [0, 24.5, LANDMARK_Z],
+      pos: [0, 11.4, LANDMARK_FRONT_Z + 32],
+      look: [0, 26.0, LANDMARK_Z],
       duration: 12,
     })
   }
@@ -179,7 +181,6 @@ export function CameraRig() {
   const pitch = useRef(START_PITCH)
   const targetYaw = useRef(0)
   const targetPitch = useRef(START_PITCH)
-  const bob = useRef(0)
   const returning = useRef(false)
 
   const introT = useRef(0)
@@ -237,6 +238,8 @@ export function CameraRig() {
       if (!lockAvailable || document.pointerLockElement === el) return
       const s = useStreet.getState()
       if (s.phase !== 'free' || s.indexOpen) return
+      // Suppress picking for the press that is about to acquire pointer lock.
+      lockRequest.pending = true
       try {
         const result = el.requestPointerLock() as unknown as Promise<void> | undefined
         if (result && typeof result.catch === 'function') {
@@ -283,6 +286,9 @@ export function CameraRig() {
       if (phase === 'landing' || phase === 'intro') return
       if (e.pointerType === 'mouse' && e.button !== 0) return
       if (drag.current.active) return
+      // A new press always starts from a clean slate (covers cancelled presses
+      // that never produced a click to clear the flag).
+      lockRequest.pending = false
       if (phase === 'free' && e.pointerType === 'mouse') {
         if (document.pointerLockElement === el) return
         if (!fallbackDrag && lockAvailable) {
@@ -373,6 +379,15 @@ export function CameraRig() {
       drag.current.active = false
     }
 
+    // The lock-acquiring press is done once its click has bubbled past every
+    // canvas pick handler (window bubble listeners run last).
+    const onWindowClick = () => {
+      lockRequest.pending = false
+    }
+    const onCancelLockRequest = () => {
+      lockRequest.pending = false
+    }
+
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('pointermove', onPointerMove)
     el.addEventListener('pointerup', endDrag)
@@ -381,12 +396,15 @@ export function CameraRig() {
     document.addEventListener('mousemove', onMouseMove)
     document.addEventListener('pointerlockchange', onLockChange)
     document.addEventListener('pointerlockerror', onLockError)
+    window.addEventListener('click', onWindowClick)
+    window.addEventListener('pointercancel', onCancelLockRequest)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
 
     return () => {
       unsubscribe()
+      lockRequest.pending = false
       el.removeEventListener('pointerdown', onPointerDown)
       el.removeEventListener('pointermove', onPointerMove)
       el.removeEventListener('pointerup', endDrag)
@@ -395,6 +413,8 @@ export function CameraRig() {
       document.removeEventListener('mousemove', onMouseMove)
       document.removeEventListener('pointerlockchange', onLockChange)
       document.removeEventListener('pointerlockerror', onLockError)
+      window.removeEventListener('click', onWindowClick)
+      window.removeEventListener('pointercancel', onCancelLockRequest)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
@@ -417,7 +437,10 @@ export function CameraRig() {
       targetYaw.current = y
       targetPitch.current = p
       vel.current.set(0, 0)
-      returning.current = true
+      // Snap straight to the pose so QA screenshots don't depend on frame rate.
+      pos.current.set(x, EYE_HEIGHT, z)
+      freeLook(look.current, pos.current, y, p)
+      returning.current = false
     }
     return () => {
       delete (window as unknown as { __gitStreetTeleport?: unknown }).__gitStreetTeleport
@@ -476,7 +499,6 @@ export function CameraRig() {
         targetYaw.current = 0
         targetPitch.current = START_PITCH
         vel.current.set(0, 0)
-        bob.current = 0
       }
 
       if (prev === 'intro' && phase === 'free') {
@@ -571,11 +593,9 @@ export function CameraRig() {
       freePos.current.x = collisionOut.current.x
       freePos.current.z = collisionOut.current.z
 
-      const speedNorm = Math.min(1.2, Math.hypot(vel.current.x, vel.current.y) / WALK_SPEED)
-      const bobTarget = speedNorm > 0.08 ? Math.sin(t * (sprint ? 11.2 : 9.4)) * 0.042 * speedNorm : 0
-      bob.current = damp(bob.current, bobTarget, 9, dt)
-
-      desiredPos.current.set(freePos.current.x, freePos.current.y + bob.current, freePos.current.z)
+      // Keep the eye line perfectly level while walking: no head-bob, so the
+      // view never sways or pulses on its own (only the player moves it).
+      desiredPos.current.set(freePos.current.x, freePos.current.y, freePos.current.z)
       freeLook(desiredLook.current, desiredPos.current, yaw.current, pitch.current)
 
       const lambda = returning.current ? 3.6 : 30

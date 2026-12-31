@@ -28,53 +28,80 @@ import { hexToRgba } from '../lib/format'
 const fallbackFile = fallbackFileJson as unknown as FallbackFile
 
 // ── Street geometry (world units ≈ metres) ────────────────────────────────
-export const ROAD_HALF = 7
-export const SIDEWALK_OUTER = 13.2
-/** x of building fronts on both sides */
-export const FRONT_X = 13
-/** z of the first pair of buildings */
-export const SLOT_START_Z = 68
-/** spacing between building centres along the street */
-export const SLOT_STEP = 18.6
+// Every passage (main road, sidewalks, grid avenues, cross streets, alleys) is
+// built 1.5× larger than its real-world / player-scale proportion. The walking
+// camera only reveals roughly 60–75° at a time, so wider passages keep the
+// skyline and the sidewalks readable while exploring on foot.
+export const PASSAGE_SCALE = 1.5
+const REAL_ROAD_HALF = 7
+const REAL_SIDEWALK_WIDTH = 6.2
+export const ROAD_HALF = REAL_ROAD_HALF * PASSAGE_SCALE // 10.5
+export const SIDEWALK_WIDTH = REAL_SIDEWALK_WIDTH * PASSAGE_SCALE // 9.3
+export const SIDEWALK_OUTER = ROAD_HALF + SIDEWALK_WIDTH // 19.8
+/** x of building fronts on both sides (0.2 m inside the sidewalk's outer edge) */
+export const FRONT_X = SIDEWALK_OUTER - 0.2 // 19.6
+/**
+ * Z centres of the eight hero building pairs (entrance → north). E-W cross
+ * streets run at z = (r + 0.5) * CITY_PITCH_Z (… 102, 61.2, 20.4, -20.4,
+ * -61.2, -102 …) with a 10.5 m carriageway plus 0.75 m gutters, leaving 30.3 m
+ * clear islands between the asphalt edges. Every pair sits inside one island
+ * and every cross street passes the curated corridor without hitting a hero
+ * tower. Slots 0/1 and 2/3 share the two northern islands, 4/5 share the
+ * centre island and 6/7 share the southern one; slot 0 flanks the arch.
+ */
+export const SLOT_Z = [73.8, 89.4, 48.6, 33.0, 7.8, -7.8, -33.0, -48.6]
 export const STREET_HALF_LENGTH = 128
 /** entrance torii / gantry */
 export const ARCH_Z = 78
-export const LANDMARK_Z = -105
-export const LANDMARK_WIDTH = 20
+/** landmark sits in the island between the -102 and -142.8 cross streets */
+export const LANDMARK_Z = -123
+/** Covers the 21 m boulevard (3.5 m reveal each side) like the original 20 m gate. */
+export const LANDMARK_WIDTH = 28
 export const LANDMARK_DEPTH = 14
 export const LANDMARK_HEIGHT = 56
 export const LANDMARK_FRONT_Z = LANDMARK_Z + LANDMARK_DEPTH / 2
 /** where the intro lands and the default free-walk pose starts */
 export const WALK_START_Z = 80
-export const WALK_MIN_Z = -78
-export const WALK_MAX_Z = 96
 export const EYE_HEIGHT = 2.15
-/** walkable corridor half-width inside the road (keeps walkers clear of traffic) */
-export const WALK_HALF_X = 2.05
 
 // ── Generated city grid ────────────────────────────────────────────────────
 // Every non-curated snapshot row is placed on a dense block grid wrapped around
-// the handcrafted street. The street + landmark corridor (|x| ≤ 27.6,
-// |z| ≤ 128) stays clear; the nearest blocks flank it at x = ±63.2, and the
-// highest-star towers form a skyline wall directly north of the landmark.
-export const CITY_CELL_X = 9.2
-export const CITY_CELL_Z = 8.8
+// the handcrafted street. The street + landmark corridor (|z| ≤ 128, widened
+// further around the boulevard itself) stays clear; the nearest blocks flank
+// it at x = ±PITCH_X. Each block is 6 columns × 3 rows split by a ~6.8 m
+// facade-to-facade service alley, and the avenues / cross streets between
+// blocks are 12 m wide (10.5 m carriageway + 0.75 m gutter on each side).
 export const CITY_COLS = 6
 export const CITY_ROWS = 3
-export const CITY_AVENUE = 8
-export const CITY_BLOCK_W = CITY_COLS * CITY_CELL_X // 55.2
-export const CITY_BLOCK_D = CITY_ROWS * CITY_CELL_Z // 26.4
-export const CITY_PITCH_X = CITY_BLOCK_W + CITY_AVENUE // 63.2
-export const CITY_PITCH_Z = CITY_BLOCK_D + CITY_AVENUE // 34.4
+export const CITY_AVENUE = 12
+/** block-edge → centre of the outer building column */
+export const CITY_COL_MARGIN = 5.0
+/** spacing between building columns inside one half-block */
+export const CITY_COL_PITCH = 9.2
+/** centre-to-centre gap between the two inner columns (the service alley) */
+export const CITY_ALLEY_GAP = 15.6
+export const CITY_BLOCK_W = 2 * (CITY_COL_MARGIN + 2 * CITY_COL_PITCH) + CITY_ALLEY_GAP // 62.4
+export const CITY_CELL_Z = 9.6
+export const CITY_BLOCK_D = CITY_ROWS * CITY_CELL_Z // 28.8
+export const CITY_CELL_X = CITY_BLOCK_W / CITY_COLS // 10.4
+export const CITY_PITCH_X = CITY_BLOCK_W + CITY_AVENUE // 74.4
+export const CITY_PITCH_Z = CITY_BLOCK_D + CITY_AVENUE // 40.8
 export const CITY_SLOTS_PER_BLOCK = CITY_COLS * CITY_ROWS // 18
-export const CITY_CORRIDOR_HALF_X = 27.6
+export const CITY_CORRIDOR_HALF_X = CITY_BLOCK_W / 2 // 31.2
 export const CITY_CORRIDOR_HALF_Z = 128
 /** number of centre-column blocks (18 towers each) reserved for the skyline */
 export const CITY_SKY_BLOCKS = 3
 export const CITY_CHUNK_SIZE = 128
 
 export function slotZ(slot: number): number {
-  return SLOT_START_Z - slot * SLOT_STEP
+  return SLOT_Z[slot] ?? SLOT_Z[SLOT_Z.length - 1]
+}
+
+/** Local x of building column `c` (0…5) inside a block, measured from its west edge. */
+export function cityColumnOffset(c: number): number {
+  return c < 3
+    ? CITY_COL_MARGIN + c * CITY_COL_PITCH
+    : CITY_COL_MARGIN + 2 * CITY_COL_PITCH + CITY_ALLEY_GAP + (c - 3) * CITY_COL_PITCH
 }
 
 // ── Snapshot column shapes ─────────────────────────────────────────────────
@@ -390,9 +417,8 @@ function cellOrderFor(block: BlockSlot): CellOffset[] {
   const cells: Array<CellOffset & { d2: number; az: number; ax: number; r: number; c: number }> = []
   for (let r = 0; r < CITY_ROWS; r += 1) {
     for (let c = 0; c < CITY_COLS; c += 1) {
-      // Split each block into two 3-column halves around a 4.4 m service alley.
-      const lx = c < 3 ? 4.2 + c * 8.5 : 34.0 + (c - 3) * 8.5
-      const x = x0 + lx
+      // Split each block into two 3-column halves around the service alley.
+      const x = x0 + cityColumnOffset(c)
       const z = z0 + CITY_CELL_Z * (r + 0.5)
       const dx = Math.max(0, Math.abs(x) - CITY_CORRIDOR_HALF_X)
       const dz = Math.max(0, Math.abs(z) - CITY_CORRIDOR_HALF_Z)
@@ -773,7 +799,7 @@ function buildLiveModel(
     const rawHeight = 11 + 54 * Math.pow(tComp, 1.05) + 76 * Math.pow(tStar, 1.8) + r1 * 2.0
     const height = Math.round(rawHeight * 10) / 10
 
-    // footprint: public repos + language breadth, kept inside the 9.2 × 8.8 m cell
+    // footprint: public repos + language breadth, kept inside the 9.2 × 9.6 m cell
     const repoNorm = clamp(Math.log10(repoCount + 1) / Math.log10(501), 0, 1)
     const langNorm = clamp(ld / 12, 0, 1)
     const width = Math.round((6.25 + 1.55 * repoNorm + 0.45 * langNorm + r2 * 0.25) * 10) / 10

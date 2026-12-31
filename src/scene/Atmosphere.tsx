@@ -75,10 +75,10 @@ function Rain() {
 }
 
 const VENTS: Array<[number, number]> = [
-  [-2.2, 52],
-  [2.6, 22],
-  [-1.6, -22],
-  [2.4, -58],
+  [-2.2, 40],
+  [2.6, 8],
+  [-1.6, -8],
+  [2.4, -74],
 ]
 const PUFFS_PER_VENT = 7
 

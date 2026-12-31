@@ -3,6 +3,7 @@ import type { ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { Developer } from '../types'
 import { useStreet } from '../lib/store'
+import { lockRequest } from '../lib/controls'
 import { clamp, mulberry32 } from '../lib/random'
 import {
   crownHeightFor,
@@ -125,6 +126,8 @@ export function Building({ dev }: Props) {
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation()
     if (event.delta > 8) return
+    // The click that acquires pointer lock only enters look mode, never opens a tower.
+    if (lockRequest.pending) return
     const s = useStreet.getState()
     if (s.phase === 'free' && !s.pointerLocked) s.inspect(dev.id)
   }

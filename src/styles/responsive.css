@@ -363,6 +363,10 @@
     font-size: 12.5px;
   }
 
+  .lock-hint {
+    display: none;
+  }
+
   .inspect-hint {
     top: 64px;
     font-size: 11px;
@@ -541,6 +545,11 @@
     display: grid;
   }
 
+  .crosshair,
+  .lock-hint {
+    display: none;
+  }
+
   .dock {
     left: auto;
     right: 12px;
@@ -606,6 +615,7 @@
   .hero-title-cursor,
   .landing-card,
   .dock,
+  .lock-hint,
   .tour-bar,
   .tour-letterbox,
   .crt-overlay,
@@ -620,7 +630,8 @@
   .hero-cta,
   .dock-btn,
   .info-link,
-  .top-btn {
+  .top-btn,
+  .crosshair {
     transition-duration: 0.01ms !important;
   }
 }

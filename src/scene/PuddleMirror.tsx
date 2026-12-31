@@ -9,8 +9,11 @@ import {
   CITY_PZ,
   GRID_ROAD_HALF,
   MAIN_ROAD_NORTH_END,
+  PLAZA_HALF_X,
+  PLAZA_MAX_Z,
+  PLAZA_MIN_Z,
 } from '../data/roads'
-import { ROAD_HALF, STREET_HALF_LENGTH } from '../data/snapshot'
+import { PASSAGE_SCALE, ROAD_HALF, STREET_HALF_LENGTH } from '../data/snapshot'
 
 /**
  * Rain puddles on the whole road network.
@@ -61,6 +64,10 @@ const FRAGMENT_SHADER = /* glsl */ `
   const float MAIN_HALF = ${ROAD_HALF.toFixed(2)};
   const float MAIN_NORTH = ${MAIN_ROAD_NORTH_END.toFixed(2)};
   const float MAIN_SOUTH = ${STREET_HALF_LENGTH.toFixed(2)};
+  const float S = ${PASSAGE_SCALE.toFixed(2)};
+  const float PLAZA_HALF_X = ${PLAZA_HALF_X.toFixed(2)};
+  const float PLAZA_MIN_Z = ${PLAZA_MIN_Z.toFixed(2)};
+  const float PLAZA_MAX_Z = ${PLAZA_MAX_Z.toFixed(2)};
 
   // ── 2D gradient (Perlin) noise ──────────────────────────────────────────
   vec2 gradient(vec2 cell) {
@@ -107,16 +114,17 @@ const FRAGMENT_SHADER = /* glsl */ `
       smoothstep(MAIN_NORTH - EDGE_FADE, MAIN_NORTH + 0.15, w.y) *
       (1.0 - smoothstep(MAIN_SOUTH - 0.15, MAIN_SOUTH + EDGE_FADE, w.y));
 
-    float col = floor(w.x / PX + 0.5);
-    float row = floor(w.y / PZ + 0.5);
-    float present = step(0.5, abs(col)) + step(4.5, abs(row));
+    float blockCol = floor(w.x / PX + 0.5);
+    float blockRow = floor(w.y / PZ + 0.5);
+    float present = step(0.5, abs(blockCol)) + step(3.5, abs(blockRow));
     present = clamp(present, 0.0, 1.0);
-    float alley = (1.0 - smoothstep(ALLEY_HALF - 0.12, ALLEY_HALF + 0.45, abs(w.x - col * PX))) *
-      (1.0 - smoothstep(BLOCK_D * 0.5 - 0.2, BLOCK_D * 0.5 + EDGE_FADE, abs(w.y - row * PZ))) * present;
+    float alley = (1.0 - smoothstep(ALLEY_HALF - 0.12, ALLEY_HALF + 0.45, abs(w.x - blockCol * PX))) *
+      (1.0 - smoothstep(BLOCK_D * 0.5 - 0.2, BLOCK_D * 0.5 + EDGE_FADE, abs(w.y - blockRow * PZ))) * present;
 
-    // Glossy landmark forecourt between the last cross street and the tower.
-    float plaza = (1.0 - smoothstep(11.5, 15.5, absX)) *
-      smoothstep(-116.0, -113.0, w.y) * (1.0 - smoothstep(-90.2, -88.6, w.y));
+    // Glossy landmark forecourt from behind the tower up to the cross-street curb.
+    float plaza = (1.0 - smoothstep(PLAZA_HALF_X * 0.64, PLAZA_HALF_X * 0.86, absX)) *
+      smoothstep(PLAZA_MIN_Z, PLAZA_MIN_Z + 3.0, w.y) *
+      (1.0 - smoothstep(PLAZA_MAX_Z - 1.8, PLAZA_MAX_Z + 0.2, w.y));
 
     return clamp(max(max(max(avenue, street), max(mainRoad, alley)), plaza), 0.0, 1.0);
   }
@@ -145,8 +153,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       smoothstep(MAIN_NORTH - 0.1, MAIN_NORTH + 0.1, world.y) *
       (1.0 - smoothstep(MAIN_SOUTH - 0.1, MAIN_SOUTH + 0.1, world.y));
     float side = abs(world.x);
-    height -= mainMask * 0.075 * (1.0 - smoothstep(0.5, 5.2, side));
-    height += mainMask * 0.085 * smoothstep(3.6, 6.9, side);
+    height -= mainMask * 0.075 * (1.0 - smoothstep(0.5 * S, 5.2 * S, side));
+    height += mainMask * 0.085 * smoothstep(3.6 * S, 6.9 * S, side);
 
     // Threshold the height: above it = standing water, below it = dry asphalt.
     float pool = smoothstep(uThreshold - uSoftness, uThreshold + uSoftness, height) * road;

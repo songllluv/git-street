@@ -67,6 +67,7 @@ export function Hud() {
   const phase = useStreet((s) => s.phase)
   const uiHidden = useStreet((s) => s.uiHidden)
   const indexOpen = useStreet((s) => s.indexOpen)
+  const pointerLocked = useStreet((s) => s.pointerLocked)
   const soundOn = useStreet((s) => s.soundOn)
   const hoveredId = useStreet((s) => s.hoveredId)
   const selectedId = useStreet((s) => s.selectedId)
@@ -232,6 +233,15 @@ export function Hud() {
 
       {phase === 'free' && (
         <>
+          <div className={`crosshair ${pointerLocked ? 'is-visible' : ''}`} aria-hidden="true" />
+          {!pointerLocked && !indexOpen && !hoveredDev && (
+            <div className="lock-hint">
+              <Icon name="click" size={14} />
+              <span>点击画面锁定鼠标 · 鼠标环视</span>
+              <kbd>Esc</kbd>
+              <span>释放</span>
+            </div>
+          )}
           <TouchPad />
           <div className="dock">
             <div className="dock-hints" aria-label="操作提示">
@@ -242,15 +252,15 @@ export function Hud() {
                   <kbd>S</kbd>
                   <kbd>D</kbd>
                 </span>
-                <span>漫步</span>
+                <span>移动</span>
+              </div>
+              <div className="dock-hint">
+                <kbd>Shift</kbd>
+                <span>疾跑</span>
               </div>
               <div className="dock-hint">
                 <Icon name="drag" size={16} />
-                <span>拖拽环视</span>
-              </div>
-              <div className="dock-hint">
-                <Icon name="wheel" size={16} />
-                <span>滚轮前后</span>
+                <span>鼠标环视</span>
               </div>
               <div className="dock-hint">
                 <Icon name="click" size={16} />

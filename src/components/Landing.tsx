@@ -69,8 +69,8 @@ export function Landing() {
 
         <p className="hero-lead">
           {generatedCount > 0
-            ? `把 Git City 的公开城市快照，铺成一条可以走进去的夜街。${devs.length} 栋手工霓虹楼宇守住街面，其余 ${formatInt(generatedCount)} 位开发者按星标与贡献动态生成整座城市——星标是楼高，仓库是面宽，主语言是灯牌的颜色。`
-            : `把 Git City 的公开城市快照，铺成一条可以走进去的夜街。${devs.length} 位开发者化作霓虹楼宇，星标是楼高，仓库是面宽，主语言是灯牌的颜色——从街口一路走到 Git City 总店。`}
+            ? `把 Git City 的公开城市快照，铺成一座可以走进去的夜街。横平竖直的曼哈顿式路网连通大道、横街与楼间小巷，${devs.length} 栋手工霓虹楼宇守住街面，其余 ${formatInt(generatedCount)} 位开发者按星标与贡献动态生成整座城市——星标是楼高，仓库是面宽，主语言灯牌与图标点亮街角。`
+            : `把 Git City 的公开城市快照，铺成一座可以走进去的夜街。横平竖直的曼哈顿式路网连通大道、横街与楼间小巷，${devs.length} 位开发者化作霓虹楼宇，星标是楼高，仓库是面宽，主语言灯牌与图标点亮街角——从街口一路走到 Git City 总店。`}
         </p>
 
         <div className="hero-stats" aria-label="夜街数据概览">
@@ -114,11 +114,11 @@ export function Landing() {
           </li>
           <li>
             <Icon name="drag" size={16} />
-            <span>拖拽环视</span>
+            <span>鼠标环视 · 点击锁定</span>
           </li>
           <li>
-            <Icon name="wheel" size={16} />
-            <span>滚轮前后</span>
+            <Icon name="up" size={16} />
+            <span>Shift 疾跑</span>
           </li>
           <li>
             <Icon name="click" size={16} />

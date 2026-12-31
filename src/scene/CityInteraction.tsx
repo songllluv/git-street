@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStreet } from '../lib/store'
+import { lockRequest } from '../lib/controls'
 import { CityPicker } from './cityPicker'
 
 const TAP_SLOP = 7
@@ -104,6 +105,9 @@ export function CityInteraction() {
       down.current.active = false
       down.current.id = -1
       if (!wasTap) return
+      // The press that asked for pointer lock only enters look mode; ignore it
+      // even if `pointerlockchange` has not arrived yet.
+      if (lockRequest.pending) return
       const store = useStreet.getState()
       if (store.phase !== 'free' || store.indexOpen) return
       if (wasLocked) {
@@ -112,6 +116,9 @@ export function CityInteraction() {
         store.inspect(hit.kind === 'generated' ? city.generatedBase + hit.index : hit.index)
         return
       }
+      // The click that acquired pointer lock only enters 3D look mode; it must
+      // not also open the building that happened to be under the cursor.
+      if (document.pointerLockElement === el) return
       setNdc(e.clientX, e.clientY)
       const hit = pickAt(ndc.current)
       // Hero taps keep flowing through R3F's click handler; generated towers are ours.

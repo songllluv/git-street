@@ -8,8 +8,12 @@ import {
   CITY_PZ,
   GRID_ROAD_HALF,
   MAIN_ROAD_NORTH_END,
+  ZEBRA_BAND_INNER,
+  ZEBRA_BAND_OUTER,
+  ZEBRA_BAR_STEP,
+  ZEBRA_BAR_WIDTH,
 } from '../data/roads'
-import { ROAD_HALF, STREET_HALF_LENGTH } from '../data/snapshot'
+import { PASSAGE_SCALE, ROAD_HALF, STREET_HALF_LENGTH } from '../data/snapshot'
 import { SCENE_FOG_COLOR, SCENE_FOG_DENSITY } from './cityConfig'
 
 const VERTEX = /* glsl */ `
@@ -38,6 +42,11 @@ const FRAGMENT = /* glsl */ `
   const float MAIN_HALF = ${ROAD_HALF.toFixed(2)};
   const float MAIN_NORTH = ${MAIN_ROAD_NORTH_END.toFixed(2)};
   const float MAIN_SOUTH = ${STREET_HALF_LENGTH.toFixed(2)};
+  const float S = ${PASSAGE_SCALE.toFixed(2)};
+  const float ZEBRA_IN = ${ZEBRA_BAND_INNER.toFixed(3)};
+  const float ZEBRA_OUT = ${ZEBRA_BAND_OUTER.toFixed(3)};
+  const float ZEBRA_BAR = ${ZEBRA_BAR_WIDTH.toFixed(3)};
+  const float ZEBRA_STEP = ${ZEBRA_BAR_STEP.toFixed(3)};
 
   float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -49,6 +58,14 @@ const FRAGMENT = /* glsl */ `
   float band(float x, float a, float b, float w) {
     float fw = max(w, 1e-4);
     return clamp((x - a) / fw + 0.5, 0.0, 1.0) - clamp((x - b) / fw + 0.5, 0.0, 1.0);
+  }
+
+  // Anti-aliased zebra stripe: 1 on bars of width bar repeating every period,
+  // centred on local = 0. fw is the world-space pixel footprint of local.
+  float stripe(float local, float period, float bar, float fw) {
+    float dist = abs(fract(local / period + 0.5) - 0.5) * period;
+    float aa = max(fw, 1e-4);
+    return 1.0 - smoothstep(bar * 0.5 - aa, bar * 0.5 + aa, dist);
   }
 
   void main() {
@@ -72,14 +89,16 @@ const FRAGMENT = /* glsl */ `
       (1.0 - smoothstep(MAIN_SOUTH - 0.25, MAIN_SOUTH + 0.05, w.y));
 
     // Service alley through the middle of every generated block.
-    float col = floor(w.x / PX + 0.5);
-    float row = floor(w.y / PZ + 0.5);
-    float bx = col * PX;
-    float bz = row * PZ;
-    float blockPresent = step(0.5, abs(col)) + step(4.5, abs(row));
+    float blockCol = floor(w.x / PX + 0.5);
+    float blockRow = floor(w.y / PZ + 0.5);
+    float bx = blockCol * PX;
+    float bz = blockRow * PZ;
+    // Centre-column blocks start at |row| >= 4 with the 40.8 m row pitch.
+    float blockPresent = step(0.5, abs(blockCol)) + step(3.5, abs(blockRow));
     blockPresent = clamp(blockPresent, 0.0, 1.0);
     float dBx = abs(w.x - bx);
     float dBz = abs(w.y - bz);
+    float fwBz = fwidth(dBz);
     float insideBlock =
       blockPresent *
       (1.0 - smoothstep(BLOCK_W * 0.5 - 0.18, BLOCK_W * 0.5, dBx)) *
@@ -115,51 +134,65 @@ const FRAGMENT = /* glsl */ `
     vec3 col = mix(colBase, asphalt, road);
 
     // ── grid road markings ──────────────────────────────────────────────────
-    // Keep intersections clean; markings resume once past the junction boxes.
-    float awayA = smoothstep(GRID_HALF + 0.25, GRID_HALF + 0.75, dS);
-    float awayS = smoothstep(GRID_HALF + 0.25, GRID_HALF + 0.75, dA);
+    // Keep junctions and zebra crossings clean; markings resume past them.
+    float awayA = smoothstep(ZEBRA_OUT + 0.35, ZEBRA_OUT + 0.85, dS);
+    float awayS = smoothstep(ZEBRA_OUT + 0.35, ZEBRA_OUT + 0.85, dA);
     float clearA = avenueCore * awayA * cityArea;
     float clearS = streetCore * awayS * cityArea;
     // The curated main street carries its own 3D markings.
     float notMain = 1.0 - (1.0 - smoothstep(MAIN_HALF + 0.15, MAIN_HALF + 0.35, absX)) *
       smoothstep(MAIN_NORTH - 0.5, MAIN_NORTH, w.y) * (1.0 - smoothstep(MAIN_SOUTH, MAIN_SOUTH + 0.5, w.y));
+    float streetMark = clearS * notMain;
 
     float amber = 0.0;
     float white = 0.0;
 
     // N-S avenues: double amber centre line, white edge lines, dashed lane divider.
-    amber += clearA * (band(dA, 0.07, 0.15, fwA) + band(dA, 0.25, 0.33, fwA));
-    white += clearA * band(dA, GRID_HALF - 0.42, GRID_HALF - 0.33, fwA);
-    float dashA = step(0.42, fract(w.y / 6.4));
-    white += clearA * band(dA, 1.68, 1.80, fwA) * dashA;
+    amber += clearA * (band(dA, 0.07 * S, 0.15 * S, fwA) + band(dA, 0.25 * S, 0.33 * S, fwA));
+    white += clearA * band(dA, GRID_HALF - 0.42 * S, GRID_HALF - 0.33 * S, fwA);
+    float dashA = step(0.42, fract(w.y / (6.4 * S)));
+    white += clearA * band(dA, 1.68 * S, 1.80 * S, fwA) * dashA;
 
     // E-W streets: double amber centre line and edge lines; dashed lane divider.
-    amber += clearS * notMain * (band(dS, 0.07, 0.15, fwS) + band(dS, 0.25, 0.33, fwS));
-    white += clearS * notMain * band(dS, GRID_HALF - 0.42, GRID_HALF - 0.33, fwS);
-    float dashS = step(0.45, fract(w.x / 6.2));
-    white += clearS * notMain * band(dS, 1.68, 1.80, fwS) * dashS;
+    amber += streetMark * (band(dS, 0.07 * S, 0.15 * S, fwS) + band(dS, 0.25 * S, 0.33 * S, fwS));
+    white += streetMark * band(dS, GRID_HALF - 0.42 * S, GRID_HALF - 0.33 * S, fwS);
+    float dashS = step(0.45, fract(w.x / (6.2 * S)));
+    white += streetMark * band(dS, 1.68 * S, 1.80 * S, fwS) * dashS;
 
-    // Zebra crossings around every grid junction (on the approaches).
-    float zebraA = step(0.46, fract(w.x / 1.08 + col * 0.5));
-    float zebraS = step(0.46, fract(w.y / 1.08 + row * 0.5));
-    float crossOnA = (1.0 - smoothstep(GRID_HALF - 0.45, GRID_HALF - 0.2, dA)) *
-      band(dS, GRID_HALF + 0.42, GRID_HALF + 2.55, fwS) * zebraS * cityArea;
-    float crossOnS = (1.0 - smoothstep(GRID_HALF - 0.45, GRID_HALF - 0.2, dS)) *
-      band(dA, GRID_HALF + 0.42, GRID_HALF + 2.55, fwA) * zebraA * cityArea * notMain;
-    white += (crossOnA + crossOnS) * 0.85;
+    // Zebra crossings on all four approaches of every grid junction. The band
+    // sits just outside the junction box in [ZEBRA_IN, ZEBRA_OUT] from its
+    // centre; bars run parallel to traffic and repeat across the carriageway.
+    float avenueLocal = w.x - (blockCol + 0.5) * PX;
+    float streetLocal = w.y - (blockRow + 0.5) * PZ;
+    float stripeA = stripe(avenueLocal, ZEBRA_STEP, ZEBRA_BAR, fwidth(avenueLocal));
+    float stripeS = stripe(streetLocal, ZEBRA_STEP, ZEBRA_BAR, fwidth(streetLocal));
+    float zBandS = band(dS, ZEBRA_IN, ZEBRA_OUT, fwS) + band(dS, -ZEBRA_OUT, -ZEBRA_IN, fwS);
+    float zBandA = band(dA, ZEBRA_IN, ZEBRA_OUT, fwA) + band(dA, -ZEBRA_OUT, -ZEBRA_IN, fwA);
+    float acrossAvenue = (1.0 - smoothstep(GRID_HALF - 0.45, GRID_HALF - 0.2, dA)) * zBandS * stripeA * cityArea;
+    float acrossStreet = (1.0 - smoothstep(GRID_HALF - 0.45, GRID_HALF - 0.2, dS)) * zBandA * stripeS * cityArea;
+    white += (acrossAvenue + acrossStreet) * 0.9;
+
+    // Zebra crossing across each service alley where it opens onto a cross
+    // street: bars run with the alley (N-S), repeating across its 5.1 m width.
+    float alleyBand = band(dBz, BLOCK_D * 0.5 - 3.6, BLOCK_D * 0.5 - 0.6, fwBz);
+    float alleyZebra = insideBlock *
+      (1.0 - smoothstep(ALLEY_HALF - 0.28, ALLEY_HALF - 0.04, dBx)) *
+      alleyBand * stripe(w.x - bx, ZEBRA_STEP, ZEBRA_BAR, fwidth(w.x - bx));
+    white += alleyZebra * 0.9;
 
     // Main-street zebra crossings are 3D meshes in Street.tsx; keep the shader
     // from painting a second set below them.
 
     // Distance-based fade of thin markings reduces moire far from the camera.
-    float markFade = 1.0 - smoothstep(110.0, 260.0, vFogDepth);
-    amber *= markFade * (1.0 - road * 0.0);
+    float markFade = 1.0 - smoothstep(150.0, 340.0, vFogDepth);
+    amber *= markFade;
     white *= markFade;
     col += vec3(0.62, 0.40, 0.09) * clamp(amber, 0.0, 1.6) * road;
     col += vec3(0.34, 0.39, 0.52) * clamp(white, 0.0, 1.6) * road;
 
     // Subtle neon lift along the curated corridor so the ground reads under bloom.
-    float corridorGlow = (1.0 - smoothstep(7.0, 20.0, absX)) * smoothstep(MAIN_NORTH - 8.0, MAIN_NORTH + 20.0, w.y) *
+    float corridorGlow = (1.0 - smoothstep(MAIN_HALF, MAIN_HALF + 13.5, absX)) *
+      smoothstep(MAIN_NORTH - 8.0, MAIN_NORTH + 20.0, w.y) *
       (1.0 - smoothstep(MAIN_SOUTH - 20.0, MAIN_SOUTH + 8.0, abs(w.y)));
     col += vec3(0.014, 0.018, 0.040) * corridorGlow;
 

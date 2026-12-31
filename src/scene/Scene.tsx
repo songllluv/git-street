@@ -27,12 +27,12 @@ interface StreetLight {
 }
 
 const STREET_LIGHTS: StreetLight[] = [
-  { position: [0, 8.6, 72], color: '#ffb066', intensity: 560, distance: 46 },
-  { position: [2.4, 8.2, 44], color: '#ff4d9e', intensity: 430, distance: 42 },
-  { position: [-2.4, 8.6, 14], color: '#3fdcff', intensity: 460, distance: 42 },
-  { position: [2.4, 8.6, -18], color: '#ffb066', intensity: 520, distance: 46 },
-  { position: [-2.4, 9.0, -48], color: '#b06cff', intensity: 500, distance: 44 },
-  { position: [0, 10.2, -92], color: '#c8ff3d', intensity: 620, distance: 54 },
+  { position: [0, 9.4, 74], color: '#ffb066', intensity: 620, distance: 56 },
+  { position: [2.4, 9.0, 46], color: '#ff4d9e', intensity: 470, distance: 50 },
+  { position: [-2.4, 9.4, 10], color: '#3fdcff', intensity: 500, distance: 50 },
+  { position: [2.4, 9.4, -30], color: '#ffb066', intensity: 540, distance: 52 },
+  { position: [-2.4, 9.8, -52], color: '#b06cff', intensity: 520, distance: 50 },
+  { position: [0, 10.6, -111], color: '#c8ff3d', intensity: 700, distance: 66 },
 ]
 
 function Lights() {

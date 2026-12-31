@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useStreet } from '../lib/store'
-import { lockRequest, walkInput } from '../lib/controls'
+import { lockRequest, playerPose, walkInput } from '../lib/controls'
 import {
   ARCH_Z,
   EYE_HEIGHT,
@@ -11,7 +11,7 @@ import {
   WALK_START_Z,
   resolveDeveloper,
 } from '../data/snapshot'
-import { resolveWalkCollision } from '../data/roads'
+import { WALKER_RADIUS, resolveWalkCollision } from '../data/roads'
 import { clamp, damp, easeInOutCubic, lerp } from '../lib/random'
 import { formatInt } from '../lib/format'
 import { generatedInspectMetrics } from '../lib/cameraMath'
@@ -25,7 +25,6 @@ const LOOK_SENSITIVITY_Y = 0.0026
 const POINTER_SENSITIVITY_X = 0.00225
 const POINTER_SENSITIVITY_Y = 0.002
 const PITCH_LIMIT = 1.25
-const WALKER_RADIUS = 0.46
 const START_PITCH = 0.075
 
 interface TourStop {
@@ -200,6 +199,7 @@ export function CameraRig() {
   const prevSelected = useRef<number | null>(null)
   const lastResetToken = useRef(0)
   const lastSkipToken = useRef(0)
+  const lastTeleportToken = useRef(0)
   const keys = useRef(new Set<string>())
   const drag = useRef({ active: false, id: -1, x: 0, y: 0 })
   const collisionOut = useRef({ x: 0, z: 0 })
@@ -221,7 +221,7 @@ export function CameraRig() {
         return
       }
       const s = useStreet.getState()
-      if (s.indexOpen) {
+      if (s.indexOpen || s.mapOpen) {
         setCursor('default')
       } else if (s.phase === 'free') {
         if (s.pointerLocked) setCursor('none')
@@ -237,7 +237,7 @@ export function CameraRig() {
     const requestLock = () => {
       if (!lockAvailable || document.pointerLockElement === el) return
       const s = useStreet.getState()
-      if (s.phase !== 'free' || s.indexOpen) return
+      if (s.phase !== 'free' || s.indexOpen || s.mapOpen) return
       // Suppress picking for the press that is about to acquire pointer lock.
       lockRequest.pending = true
       try {
@@ -259,12 +259,22 @@ export function CameraRig() {
         state.hoveredId !== prev.hoveredId ||
         state.phase !== prev.phase ||
         state.indexOpen !== prev.indexOpen ||
+        state.mapOpen !== prev.mapOpen ||
         state.pointerLocked !== prev.pointerLocked
       ) {
         refreshCursor()
       }
+      // Opening the map pauses walking and drops any held movement keys.
+      if (state.mapOpen && !prev.mapOpen) {
+        keys.current.clear()
+        vel.current.set(0, 0)
+      }
       // Release the mouse whenever free-roam ends or a UI panel opens.
-      if (state.pointerLocked && (state.phase !== 'free' || state.indexOpen) && document.pointerLockElement === el) {
+      if (
+        state.pointerLocked &&
+        (state.phase !== 'free' || state.indexOpen || state.mapOpen) &&
+        document.pointerLockElement === el
+      ) {
         document.exitPointerLock()
       }
     })
@@ -293,7 +303,7 @@ export function CameraRig() {
         if (document.pointerLockElement === el) return
         if (!fallbackDrag && lockAvailable) {
           const s = useStreet.getState()
-          if (!s.indexOpen) {
+          if (!s.indexOpen && !s.mapOpen) {
             requestLock()
             return
           }
@@ -363,6 +373,8 @@ export function CameraRig() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      // Movement is paused while the city map overlay is open.
+      if (useStreet.getState().mapOpen) return
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         keys.current.add(e.code)
         return
@@ -524,6 +536,24 @@ export function CameraRig() {
       }
     }
 
+    // Map / quick-travel teleports: snap straight to the requested pose so the
+    // jump lands on the very next frame, regardless of frame rate or phase.
+    const teleport = store.teleport
+    if (teleport && teleport.token !== lastTeleportToken.current) {
+      lastTeleportToken.current = teleport.token
+      freePos.current.set(teleport.x, EYE_HEIGHT, teleport.z)
+      yaw.current = teleport.yaw
+      pitch.current = clamp(teleport.pitch, -PITCH_LIMIT, PITCH_LIMIT)
+      targetYaw.current = yaw.current
+      targetPitch.current = pitch.current
+      vel.current.set(0, 0)
+      orbitTargetYaw.current = 0
+      orbitTargetPitch.current = 0
+      returning.current = false
+      pos.current.set(teleport.x, EYE_HEIGHT, teleport.z)
+      freeLook(look.current, pos.current, yaw.current, pitch.current)
+    }
+
     // Switching towers from the index while already inspecting resets the orbit.
     if (phase === 'inspect' && store.selectedId !== prevSelected.current) {
       orbitYaw.current = 0
@@ -565,6 +595,11 @@ export function CameraRig() {
         (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) -
         (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) +
         walkInput.touchStrafe
+      // The map overlay pauses walking while it is open.
+      if (store.mapOpen) {
+        fwd = 0
+        strafe = 0
+      }
       fwd = clamp(fwd, -1, 1)
       strafe = clamp(strafe, -1, 1)
 
@@ -659,6 +694,16 @@ export function CameraRig() {
 
     camera.position.copy(pos.current)
     camera.lookAt(look.current)
+
+    // Read-only pose for DOM widgets (city map marker / view cone).
+    playerPose.x = pos.current.x
+    playerPose.z = pos.current.z
+    const fdx = look.current.x - pos.current.x
+    const fdz = look.current.z - pos.current.z
+    const fl = Math.hypot(fdx, fdz) || 1
+    playerPose.dirX = fdx / fl
+    playerPose.dirZ = fdz / fl
+    playerPose.visible = phase !== 'landing'
 
     const cam = camera as THREE.PerspectiveCamera
     if (Math.abs(cam.fov - fovTarget) > 0.02) {

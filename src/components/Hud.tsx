@@ -67,6 +67,7 @@ export function Hud() {
   const phase = useStreet((s) => s.phase)
   const uiHidden = useStreet((s) => s.uiHidden)
   const indexOpen = useStreet((s) => s.indexOpen)
+  const mapOpen = useStreet((s) => s.mapOpen)
   const pointerLocked = useStreet((s) => s.pointerLocked)
   const soundOn = useStreet((s) => s.soundOn)
   const hoveredId = useStreet((s) => s.hoveredId)
@@ -75,6 +76,7 @@ export function Hud() {
   const city = useStreet((s) => s.city)
   const skipIntro = useStreet((s) => s.skipIntro)
   const setIndexOpen = useStreet((s) => s.setIndexOpen)
+  const setMapOpen = useStreet((s) => s.setMapOpen)
   const startTour = useStreet((s) => s.startTour)
   const stopTour = useStreet((s) => s.stopTour)
   const resetWalk = useStreet((s) => s.resetWalk)
@@ -126,6 +128,10 @@ export function Hud() {
     setIndexOpen(!indexOpen)
   }
 
+  const handleMap = () => {
+    setMapOpen(!mapOpen)
+  }
+
   const modeLabel =
     phase === 'free'
       ? '自由漫步 · FREE WALK'
@@ -135,6 +141,16 @@ export function Hud() {
   const modeIcon: IconName = phase === 'free' ? 'walk' : phase === 'inspect' ? 'pin' : 'play'
 
   const buttons: TopButton[] = [
+    {
+      key: 'map',
+      icon: 'map',
+      label: '地图',
+      kbd: 'Tab',
+      onClick: handleMap,
+      active: mapOpen,
+      pressed: mapOpen,
+      title: '打开或关闭夜城地图与传送 (Tab)',
+    },
     {
       key: 'index',
       icon: 'index',
@@ -272,6 +288,10 @@ export function Hud() {
               <button type="button" className="dock-btn is-primary" onClick={handleTour}>
                 <Icon name="play" size={15} />
                 <span>自动巡游</span>
+              </button>
+              <button type="button" className="dock-btn" onClick={() => setMapOpen(true)} title="打开夜城地图与传送 (Tab)">
+                <Icon name="map" size={16} />
+                <span>地图</span>
               </button>
               <button type="button" className="dock-btn" onClick={() => setIndexOpen(true)}>
                 <Icon name="index" size={16} />

@@ -8,6 +8,7 @@ import { Landing } from './components/Landing'
 import { Hud } from './components/Hud'
 import { InfoPanel } from './components/InfoPanel'
 import { IndexDrawer } from './components/IndexDrawer'
+import { CityMap } from './components/CityMap'
 import { TourBar } from './components/TourBar'
 
 export default function App() {
@@ -70,6 +71,10 @@ export default function App() {
           s.setUiHidden(false)
           return
         }
+        if (s.mapOpen) {
+          s.setMapOpen(false)
+          return
+        }
         if (s.indexOpen) {
           s.setIndexOpen(false)
           return
@@ -111,6 +116,21 @@ export default function App() {
       }
 
       if (s.uiHidden) return
+
+      // While the map is open, only Tab (close) and the Esc / H handlers above apply.
+      if (s.mapOpen) {
+        if (e.code === 'Tab') {
+          e.preventDefault()
+          s.setMapOpen(false)
+        }
+        return
+      }
+
+      if (e.code === 'Tab') {
+        e.preventDefault()
+        s.setMapOpen(true)
+        return
+      }
 
       if (e.code === 'Space') {
         e.preventDefault()
@@ -156,6 +176,7 @@ export default function App() {
       {ready && <Hud />}
       {ready && <InfoPanel />}
       {ready && <IndexDrawer />}
+      {ready && <CityMap />}
       {ready && <TourBar />}
     </div>
   )

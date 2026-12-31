@@ -29,3 +29,18 @@ export function setTouchStrafe(value: number) {
 export const lockRequest = {
   pending: false,
 }
+
+/**
+ * Per-frame camera pose for HUD widgets that live outside R3F's render loop
+ * (the city map). CameraRig writes it every frame; nothing reads it through
+ * React state, so walking and turning never trigger re-renders.
+ */
+export const playerPose = {
+  x: 0,
+  z: 80,
+  /** unit XZ vector the camera is looking along */
+  dirX: 0,
+  dirZ: -1,
+  /** false while the landing flyover is running */
+  visible: false,
+}

@@ -8,6 +8,9 @@ export * from './grid'
 /** Axis-aligned footprints of every parked car, shared with walk collision. */
 export const CAR_BOXES: readonly Box2D[] = PARKED_CARS.map((car) => carBox(car))
 
+/** Radius of the walker's collision circle (shared by camera, teleports and picking). */
+export const WALKER_RADIUS = 0.46
+
 function pushOutOfBox(
   px: number,
   pz: number,

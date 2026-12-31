@@ -15,6 +15,7 @@ export type IconName =
   | 'github'
   | 'star'
   | 'pin'
+  | 'map'
   | 'skip'
   | 'external'
   | 'up'
@@ -110,6 +111,13 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21z" />
       <circle cx="12" cy="9.5" r="2.4" />
+    </>
+  ),
+  map: (
+    <>
+      <path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z" />
+      <path d="M9 4v14" />
+      <path d="M15 6v14" />
     </>
   ),
   skip: (
